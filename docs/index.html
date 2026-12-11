@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f0e6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'; worker-src 'self'">
+<title>我们的幸福计划</title>
+<link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-192.png"><link rel="stylesheet" href="./style.css">
+</head><body>
+<main class="shell">
+  <header class="brand"><div class="brand-logo" aria-hidden="true">⌂</div><div><div class="overline">OUR LITTLE FAMILY</div><strong>我们的幸福计划</strong></div><button id="account" type="button" class="quiet" hidden>改密码</button><button id="logout" type="button" class="quiet" hidden>退出</button></header>
+  <p id="status" class="status" role="status" aria-live="polite">正在打开小家…</p>
+  <section id="landing" class="surface intro">
+    <div class="overline">相伴的每一天</div><h1>一起把日子<br>过成喜欢的样子。</h1><p>记下每一次认真陪伴，也给彼此留一点惊喜。</p>
+    <form id="login" hidden><label>邮箱<input name="email" type="email" autocomplete="username" required></label><label>密码<input name="password" type="password" autocomplete="current-password" required></label><button>登录小家</button><small>仅限已绑定的夫妻账号。这里不提供公开注册。</small></form>
+    <form id="initial-password" hidden><p id="initial-email"></p><label>新密码<input name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label><label>再次输入新密码<input name="confirm" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label><button>设置密码</button> <button type="button" id="initial-cancel" class="quiet">返回登录</button></form>
+  </section>
+  <div id="app" hidden>
+    <section class="hero"><div><div class="overline" id="family"></div><h1>今天，也靠近一点。</h1><p>生活不必排得满，重要的人记得留时间。</p></div><div class="calendar"><label for="year">计划年份</label><select id="year"></select><label for="month">查看月份</label><select id="month"></select></div></section>
+    <nav class="nav" aria-label="功能导航"><button data-view="home">首页</button><button data-view="plan">计划与打卡</button><button data-view="care">沟通与关怀</button><button data-view="activity">出游与惊喜</button><button data-view="expense">幸福基金</button><button data-view="memories">心愿与纪念</button><button data-view="data">报告与备份</button></nav>
+    <section id="account-panel" class="surface no-print" hidden><h2>修改密码</h2><p>设置成功后请用新密码重新登录。请不要把密码告诉任何人。</p>
+      <form id="change-password"><div class="fields"><label>当前密码<input name="oldPassword" type="password" autocomplete="current-password" required></label><label>新密码<input name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label><label>再次输入新密码<input name="confirm" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label></div><button>保存新密码</button></form></section>
+    <div id="content"></div>
+    <footer><span id="sync"></span><button id="refresh" class="quiet" type="button">同步</button></footer>
+  </div>
+</main>
+<script type="module" src="./app.js"></script>
+</body></html>
