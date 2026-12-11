@@ -220,3 +220,91 @@ body[data-panel=surprise] #content>.surface:first-child{background:#FFF6E2}
 #notification-preferences fieldset{min-inline-size:0;margin:1rem 0;padding:.75rem;border:1px solid var(--border,#ece8f3);border-radius:16px}
 #notification-preferences legend{padding-inline:.35rem;font-weight:700}
 #notification-preferences .checks{margin:0}
+
+/* iPhone-first layout: compact overview, readable records, safe-area navigation. */
+body{background:radial-gradient(ellipse at 12% 0,#fff0f6 0,transparent 36rem),linear-gradient(#fbf8ff,var(--background))}
+.shell{padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right))}
+.dashboard-top{grid-template-columns:minmax(0,1fr);gap:14px}
+.welcome-card{background:none;border:0;min-height:0;padding:6px 0 10px}
+.welcome-art{display:none}
+.welcome-kicker{padding:0;background:none;font-size:.8rem;margin-bottom:5px}
+.welcome-card h1{font-size:clamp(1.8rem,7vw,3rem);letter-spacing:-.06em;line-height:1.16}
+.welcome-card p{max-width:none}
+.fund-card{isolation:isolate;padding:18px 19px;color:#441a33;background:linear-gradient(120deg,#ffb2bf,var(--brand),var(--gradient-end));box-shadow:0 8px 21px #ae426024}
+.fund-orbits{position:absolute;inset:-50px -7px auto auto;width:184px;aspect-ratio:1;border:1px solid #fff9;border-radius:50%;display:grid;place-items:center;color:#fff9;z-index:-1;pointer-events:none;box-shadow:0 0 0 15px #fff3,0 0 0 16px #fff8,0 0 0 32px #fff2,0 0 0 33px #fff6;transform:rotate(-13deg)}
+.fund-orbits svg{height:73px;width:73px;stroke-width:1.1}
+.balance{margin:7px 0 6px}
+.fund-breakdown{border-top:0;padding:2px 0;font-size:.77rem}
+.fund-meter{margin-top:10px;color:#552036}
+.fund-meter progress{height:7px;color:#772047}
+.fund-card .attribution{color:#502037}
+.home-flow{display:grid;gap:21px;margin-top:20px;align-items:start}
+.home-flow .heading-row,.feature-directory .heading-row{min-height:44px;margin-bottom:7px;align-items:center}
+.home-flow .heading-row .overline,.feature-directory .overline{display:none}
+.home-flow .interaction-home{gap:8px}
+.home-flow .inter-bento{min-height:83px}
+.home-flow .inter-due{border:1px solid var(--line);box-shadow:none;padding:8px 11px}
+.snapshot{min-height:83px;border:1px solid var(--line);background:#fffcff;box-shadow:none}
+.snapshot-value{font-size:1.12rem}
+.ui-link{display:inline-flex;align-items:center;gap:2px;padding:4px 5px;background:transparent;color:#863158;border:0;font-size:.75rem}
+.ui-link .glyph{width:16px;height:16px}
+.feed-card{padding:12px;background:#fffcff}
+.feed-card ul{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;padding:0;list-style:none}
+.feed-card .feed-item{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;text-align:left;align-items:center;min-height:58px;border:1px solid var(--line);border-radius:15px;padding:7px;background:#fff}
+.feed-copy{min-width:0}
+.feed-copy strong,.feed-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.feed-item>.glyph{width:15px;height:15px}
+.feature-directory{margin-top:21px}
+.feature-directory .bento{min-height:58px;border-color:var(--line);background:#fffcff;box-shadow:none}
+.feature-directory .tile-copy small{display:none}
+.feature-directory .tile-icon{width:32px;height:32px}
+.feature-directory .tile-arrow{display:none}
+.feature-directory .tile-copy strong{line-height:1.15}
+.feature-area{scroll-margin-top:calc(12px + env(safe-area-inset-top))}
+.feature-area:not([hidden])+#home-overview{margin-top:32px;padding-top:18px;border-top:1px solid var(--line)}
+.log-month{margin:16px 0 8px}
+.log-month h3{display:flex;align-items:center;gap:9px;margin-bottom:8px;color:#5d4069;font-size:.77rem;letter-spacing:0}
+.log-month h3::after{content:"";height:1px;flex:1;background:var(--line)}
+.log-card{border:1px solid var(--line);border-radius:17px;margin:0 0 8px;padding:0;background:#fff;white-space:normal;overflow:hidden}
+.log-card summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;min-height:64px;padding:9px 10px;list-style:none;cursor:pointer}
+.log-card summary::-webkit-details-marker{display:none}
+.log-card summary:focus-visible{outline:3px solid var(--focus);outline-offset:-3px;border-radius:16px}
+.log-card summary .tile-icon{width:34px;height:34px}
+.log-copy{min-width:0}
+.log-copy strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:.9rem;line-height:1.3;overflow-wrap:anywhere}
+.log-copy small{display:block;margin-top:4px;line-height:1.35;font-size:.67rem;color:var(--muted-ink)}
+.log-side{display:grid;justify-items:end;gap:3px}
+.log-side>.glyph{width:14px;height:14px;transform:rotate(90deg)}
+.log-card details[open] .log-side>.glyph{transform:rotate(-90deg)}
+.log-tag{border-radius:20px;background:var(--tone-bg,#f1e9fd);color:var(--tone-ink,#653f86);padding:3px 6px;font-size:.66rem;font-weight:750;line-height:1.3}
+.log-details{border-top:1px solid var(--line);margin:0 10px;padding:10px 1px;white-space:pre-wrap;color:var(--copy);font-size:.85rem}
+.log-details .actions{white-space:normal}
+.log-filters{display:flex;gap:5px;flex-wrap:wrap;margin:12px 0}
+.log-filters button{border-radius:99px;background:white;min-height:44px;padding:4px 10px;font-size:.75rem}
+.log-filters button[aria-pressed=true]{color:#fff;background:#48284f;border-color:#48284f}
+.journal-surface{border:0;box-shadow:none;background:transparent;padding:0 1px}
+.bottom-nav button[aria-current=true]{background:#ffebf2;color:#87254e}
+@media(max-width:709px){
+ .app-toolbar .family-name{display:none}
+ .app-toolbar{justify-content:flex-end;margin-bottom:6px}
+ .calendar{gap:4px 5px}
+ .calendar select{padding:4px 5px}
+ .shell{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+ .bottom-nav{background:#fffcff;padding-bottom:calc(5px + env(safe-area-inset-bottom))}
+ .feature-directory .bento{padding:8px 9px;display:flex;align-items:center;gap:8px}
+}
+@media(max-width:355px){.shell{padding-inline:max(10px,env(safe-area-inset-left)) max(10px,env(safe-area-inset-right))}.log-card summary{gap:6px;padding:8px}.log-tag{padding-inline:4px}}
+@media(min-width:710px){
+ .dashboard-top{grid-template-columns:minmax(0,.75fr) minmax(0,1.25fr);align-items:center;gap:18px}
+ .home-flow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .home-flow .feed-card{grid-column:1/-1}.home-flow .feed-card ul{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .home-flow .snapshot-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .fund-card{padding:20px 24px}
+ .feature-directory .bento{min-height:64px}
+ .feature-directory .bento .tile-copy{margin:0}
+}
+@media print{.home-flow,.feature-area:not([hidden])+#home-overview{display:none!important}}
+/* Keep sync announcements available to assistive technology without taking a row. */
+body:has(#app:not([hidden])) #status:not([data-error=true]){position:absolute;inline-size:1px;block-size:1px;margin:0;min-height:0;padding:0;clip-path:inset(50%);overflow:hidden}
+.home-flow .snapshot-grid{margin-bottom:0}
+.fund-orbits{box-shadow:0 0 0 15px #fff0,0 0 0 16px #fff8,0 0 0 32px #fff0,0 0 0 33px #fff5}

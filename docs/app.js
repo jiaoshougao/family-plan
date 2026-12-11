@@ -24,7 +24,8 @@ const conf={
  photo:{title:'幸福相册',heading:'添加照片',fields:[['record_date','拍摄日期','date',1],['title','照片说明','text',1],['photo','照片（最多 5 MB）','file',1]]}
 };
 let rows=[],family=null,actors=new Map(),quickKind='',remindersOpened=0,view='home',year=new Date().getFullYear(),month=new Date().getMonth()+1,epoch=0;
-let notices=[],noticeUnread=0,noticeOK=false;
+let notices=[],noticeUnread=0,noticeOK=false,journalFilter='all';
+let openCards=new Set();
 let activeInteraction=null,interactionInitial=null,interactionDirty=false,talkUpcoming=null,nextUpcomingRead=0;
 let readSequence=0, setupLink=null;
 const arrivingHash=location.hash;
@@ -36,7 +37,7 @@ const span=(x,name='span')=>'<'+name+'>'+e(x)+'</'+name+'>';
 function status(msg,bad=false){for(const id of ['status','feature-status']){$(id).textContent=msg;$(id).dataset.error=String(bad);}}
 function revoke(){for(const url of urls)URL.revokeObjectURL(url);urls.clear();}
 function clear(){
-  disposeInteraction();interactionInitial=null;talkUpcoming=null;nextUpcomingRead=0;
+  disposeInteraction();interactionInitial=null;talkUpcoming=null;nextUpcomingRead=0;openCards.clear();journalFilter='all';
   epoch++;family=null;rows=[];notices=[];noticeUnread=0;noticeOK=false;$('notification-preferences').hidden=true;actors.clear();quickKind='';remindersOpened=0;busy=false;dirty=false;editSnapshot=null;rendered.clear();lastRead=0;revoke();
   $('app').hidden=true;$('landing').hidden=false;$('login').hidden=!api.configured;$('content').replaceChildren();$('home-overview').replaceChildren();$('feature-area').hidden=true;$('unbound-logout').hidden=!api.getUser();$('profile').hidden=true;$('profile-label').textContent='';$('header-reminders').hidden=true;$('reminder-badge').hidden=true;$('profile-panel').hidden=true;$('push-panel').hidden=true;$('profile-name').textContent='家庭成员';
   setupLink=null;$('initial-password').hidden=true;$('initial-password').reset();$('initial-email').textContent='';
@@ -171,7 +172,7 @@ function budgetBlock(b,y){
   const raw=b.budget?100*b.spent/b.budget:(b.spent?100:0);
   const used=Math.min(100,Math.max(0,raw));
   const percent=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:1}).format(raw)+'%';
-  return '<section class="fund-card" aria-labelledby="fund-title"><div class="fund-top"><span class="fund-icon">'+glyph('wallet')+'</span><div><p class="overline">OUR HAPPINESS FUND</p><h2 id="fund-title">年度剩余预算</h2></div></div><strong class="balance">'+fmt(b.left)+'</strong><div class="fund-breakdown"><span>总预算 <strong>'+fmt(b.budget)+'</strong></span><span>已消费 <strong>'+fmt(b.spent)+'</strong></span></div><div class="fund-meter"><progress aria-label="年度预算使用进度" value="'+used+'" max="100"></progress><span>已使用 '+percent+'</span></div>'+attribution(y)+'</section>';
+  return '<section class="fund-card" aria-labelledby="fund-title"><div class="fund-orbits" aria-hidden="true">'+glyph('heart')+'</div><div class="fund-top"><span class="fund-icon">'+glyph('wallet')+'</span><div><p class="overline">'+year+' · 幸福基金</p><h2 id="fund-title">年度剩余预算</h2></div></div><strong class="balance">'+fmt(b.left)+'</strong><div class="fund-breakdown"><span>总预算 <strong>'+fmt(b.budget)+'</strong></span><span>已消费 <strong>'+fmt(b.spent)+'</strong></span></div><div class="fund-meter"><progress aria-label="年度预算使用进度" value="'+used+'" max="100"></progress><span>已使用 '+percent+'</span></div>'+attribution(y)+'</section>';
 }
 function snapshot(id,icon,tone,label,body){
   return '<button type="button" class="snapshot tone-'+tone+'" data-go="'+id+'"><span class="snapshot-label"><span class="tile-icon">'+glyph(icon)+'</span><strong>'+label+'</strong></span>'+body+'</button>';
@@ -184,23 +185,23 @@ function snapshots(planRow,count,date){
   const travel=trip?'<span class="snapshot-value">'+e(shortDate(trip.record_date))+'</span><small>'+e(trip.data.plan||trip.data.type)+'</small>':'<span class="snapshot-value compact">待安排</span><small>给下次出发留个日期</small>';
   const when=ann?dayDistance(date,ann.date):null;
   const anniv=ann?'<span class="snapshot-value">'+(when===0?'就是今天':when+' 天')+'</span><small>'+e(ann.r.data.title||ann.r.data.type)+' · '+e(shortDate(ann.date))+'</small>':'<span class="snapshot-value compact">待记录</span><small>添加生日或纪念日</small>';
-  return '<section aria-labelledby="snapshots-title"><div class="heading-row"><div><p class="overline">AT A GLANCE</p><h2 id="snapshots-title">接下来的小日子</h2></div></div><div class="snapshot-grid">'
+  return '<section aria-labelledby="snapshots-title"><div class="heading-row"><div><h2 id="snapshots-title">接下来一起做</h2></div><button type="button" class="ui-link" data-go="reminders">待办与消息 '+glyph('arrow')+'</button></div><div class="snapshot-grid">'
    +snapshot('plan','calendar','lilac',month+'月计划','<span class="snapshot-value">'+n+'<span class="snapshot-denom"> / '+progress+' 项</span></span><progress aria-label="本月陪伴打卡进度" value="'+n+'" max="'+progress+'"></progress><small>'+e(m.data.text||'还没有安排')+'</small>')
    +snapshot('activity','travel','blue','近期旅行',travel)
    +snapshot('reminders','bell','rose','待办提醒','<span class="snapshot-value">'+count+'<span class="snapshot-denom"> 项</span></span><small>'+(count?'活动、纪念日与待跟进':'最近没有需要跟进的事项')+'</small>')
    +snapshot('anniversary','anniversary','aqua','纪念日倒计时',anniv)+'</div></section>';
 }
 function feed(){
-  const currentUser=api.getUser()?.id;
-  const events=rows.filter(r=>(!r.private||r.author_id===currentUser)&&moduleByKind[r.kind]&&r.updated_at)
-    .sort((a,b)=>(Date.parse(b.updated_at)||0)-(Date.parse(a.updated_at)||0)).slice(0,6);
+  const events=rows.filter(r=>(!r.private||r.author_id===api.getUser()?.id)&&moduleByKind[r.kind]&&r.updated_at)
+    .sort((a,b)=>(Date.parse(b.updated_at)||0)-(Date.parse(a.updated_at)||0)).slice(0,3);
   const item=r=>{
     const [message,icon,tone]=r.private?['更新了自己的秘密惊喜','lock','gold']:moduleByKind[r.kind];
     const actor=actors.get(r.last_editor_id||r.author_id)||'家庭成员';
     const stamp=new Date(r.updated_at);
-    return '<li class="feed-item tone-'+tone+'"><span class="tile-icon">'+glyph(icon)+'</span><div><p><strong>'+e(actor)+'</strong> '+e(message)+'</p><small>'+e(r.private?'仅自己可见':r.rev>1?'最近编辑':'最新条目')+'</small></div><time datetime="'+e(r.updated_at)+'">'+e(Number.isNaN(+stamp)?'':shortDate(today(stamp)))+'</time></li>';
+    const title=r.private?message:(conf[r.kind]&&r.kind!=='event'?recordTitle(r):message);
+    return '<li><button type="button" data-jump="'+e(r.id)+'" class="feed-item tone-'+tone+'"><span class="tile-icon">'+glyph(icon)+'</span><span class="feed-copy"><strong>'+e(title)+'</strong><small>'+e(actor)+' · '+e(Number.isNaN(+stamp)?'':shortDate(today(stamp)))+'</small></span>'+(r.private?'<span class="log-tag">仅自己</span>':r.kind==='expense'?'<span class="log-tag">'+fmt(r.amount_cents)+'</span>':glyph('arrow'))+'</button></li>';
   };
-  return '<section class="feed-card" aria-labelledby="feed-title"><div class="heading-row"><div><p class="overline">LITTLE MOMENTS</p><h2 id="feed-title">最近幸福动态</h2></div><small>仅显示可见记录的最近变化</small></div>'+(events.length?'<ul>'+events.map(item).join('')+'</ul>':'<p class="muted">有新的计划或记录时，会出现在这里。</p>')+'</section>';
+  return '<section class="feed-card" aria-labelledby="feed-title"><div class="heading-row"><h2 id="feed-title">最近记录</h2><button type="button" class="ui-link" data-go="journal">看全部 '+glyph('arrow')+'</button></div>'+(events.length?'<ul>'+events.map(item).join('')+'</ul>':'<p class="muted">有新的计划或记录时，会出现在这里。</p>')+'</section>';
 }
 function interactionPreview(){
   const notice=notices.find(n=>!n.read_at&&(n.category==='mood'||n.category==='talk'));
@@ -215,8 +216,8 @@ function interactionPreview(){
 function home(){
   const y=find(yearId(year)), b=metrics(rows,year,month), items=reminderItems(rows), unread=badge(items), interaction=interactionPreview();
   return '<div class="dashboard-top">'+welcome()+budgetBlock(b,y)+'</div>'
-    +interactiveHome(interaction.text,view,interaction.unread)+'<div class="quick-actions" aria-label="快速操作"><button type="button" class="tone-mint" data-quick="expense"><span class="tile-icon">'+glyph('plus')+'</span><span>记一笔支出</span></button><button type="button" class="tone-rose" data-quick="activity"><span class="tile-icon">'+glyph('heart')+'</span><span>安排约会</span></button></div>'
-    +directory(unread)+snapshots(find(monthId(year,month)),items.length,today())+feed();
+    +'<div class="quick-actions" aria-label="快速操作"><button type="button" class="tone-mint" data-quick="expense"><span class="tile-icon">'+glyph('plus')+'</span><span>记一笔支出</span></button><button type="button" class="tone-rose" data-quick="activity"><span class="tile-icon">'+glyph('heart')+'</span><span>安排约会</span></button></div>'
+    +'<div class="home-flow">'+snapshots(find(monthId(year,month)),items.length,today())+interactiveHome(interaction.text,view,interaction.unread)+feed()+'</div>'+directory(unread);
 }
 function input(name,label,type,val,req=false,options=[]){
   const staticLabel=e(label);
@@ -257,18 +258,58 @@ function details(r){
   if(r.kind==='anniversary')return '<strong>'+e(d.title)+'</strong> · '+e(d.type)+' · 每年 '+e(String(d.date||'').slice(5))+span(d.note,'p');
   return '<strong>'+e(d.title)+'</strong>'+(r.kind==='wish'?' · '+(d.done?'已实现':'想实现'):'')+span(d.note,'p');
 }
-function recordSection(kind,{form=true,filter=()=>true}={}){
- const arr=(kind==='anniversary'?rows:familyRows()).filter(r=>r.kind===kind&&filter(r)).sort((a,b)=>byDate(b,a));
- const list=arr.map(r=>{
-   const id=e(r.id), owner=r.author_id===api.getUser()?.id;
-   const btn=(act,label,classes='quiet')=>'<button type="button" class="'+classes+'" data-action="'+act+'" data-id="'+id+'">'+label+'</button>';
-   return '<article class="record notes" data-record="'+id+'" data-visibility="'+(r.private?'private':'shared')+'" tabindex="-1"><small>'+e(r.record_date)+'</small> '+details(r)+attribution(r)
-    +'<div class="actions">'+(['event','activity','wish'].includes(kind)?btn('toggle',r.data.done?'重新打开':kind==='event'?'标记已解决':'标记完成'):'')
+const journalLabels={event:'沟通',activity:'出游与约会',expense:'基金',wish:'心愿',anniversary:'纪念日',photo:'相册'};
+const journalFilters={all:'全部',todo:'待完成',activity:'出游',event:'关怀',expense:'基金',private:'仅自己',wish:'心愿',anniversary:'纪念日',photo:'相册'};
+const rowVisible=r=>!r.private||r.author_id===api.getUser()?.id;
+const firstLine=x=>String(x||'').trim().split(/\r?\n/,1)[0].trim();
+function recordTitle(r){
+ const d=r.data||{};
+ if(r.kind==='event')return d.level||'一次沟通';
+ if(r.kind==='activity')return firstLine(d.plan)||d.type||'活动';
+ if(r.kind==='expense')return firstLine(d.note)||d.type||'一笔支出';
+ return d.title||journalLabels[r.kind]||'家庭记录';
+}
+function recordDay(r){
+ const stamp=new Date(r.updated_at||NaN);
+ return (r.kind==='anniversary'?r.data?.date:null)||r.record_date||(!Number.isNaN(+stamp)?today(stamp):'');
+}
+function cardState(r){
+ if(r.private)return '仅自己可见';
+ if(r.kind==='expense')return fmt(r.amount_cents);
+ if(r.kind==='activity')return r.data.done?'已完成':'待安排';
+ if(r.kind==='event')return r.data.done?'已解决':'待跟进';
+ if(r.kind==='wish')return r.data.done?'已实现':'想实现';
+ return '';
+}
+function card(r,editable){
+ const kind=r.kind,id=e(r.id),owner=r.author_id===api.getUser()?.id,key=(editable?'module:':'journal:')+r.id;
+ const btn=(act,label,classes='quiet')=>'<button type="button" class="'+classes+'" data-action="'+act+'" data-id="'+id+'">'+label+'</button>';
+ const [,icon,tone]=r.private?['秘密惊喜','lock','gold']:moduleByKind[kind];
+ const who=actors.get(r.last_editor_id||r.author_id)||'家庭成员', dt=recordDay(r), cs=cardState(r);
+ const actions=editable?(['event','activity','wish'].includes(kind)?btn('toggle',r.data.done?'重新打开':kind==='event'?'标记已解决':'标记完成'):'')
     +(r.private&&owner?btn('share','分享给对方'):'')+(kind==='event'?btn('edit','编辑／记录跟进'):btn('edit','编辑'))+(kind==='photo'?btn('photo','查看照片'):'')
-    +((kind!=='photo'||owner)?btn('delete','删除','del'):'')+'</div>'
-    +(kind==='photo'?'<div class="gallery" data-image="'+id+'"></div>':'')+'</article>';
- }).join('');
- return section(conf[kind].title,(form?recordForm(kind):'')+(list||empty));
+    +((kind!=='photo'||owner)?btn('delete','删除','del'):''):'<button type="button" class="quiet" data-jump="'+id+'">去原模块查看或编辑</button>';
+ return '<article class="record log-card tone-'+tone+'" '+(editable?'data-record="'+id+'" tabindex="-1" ':'')+'data-visibility="'+(r.private?'private':'shared')+'"><details data-card-key="'+e(key)+'"'+(openCards.has(key)?' open':'')+'><summary><span class="tile-icon">'+glyph(r.private?'lock':icon)+'</span><span class="log-copy"><strong>'+e(recordTitle(r))+'</strong><small>'+e(r.private?'秘密惊喜':journalLabels[kind])+' · '+e(who)+(dt?' · <time datetime="'+e(dt)+'">'+e(shortDate(dt))+'</time>':'')+'</small></span><span class="log-side">'+(cs?'<span class="log-tag">'+e(cs)+'</span>':'')+glyph('arrow')+'</span></summary><div class="log-details">'+details(r)+attribution(r)
+    +'<div class="actions">'+actions+'</div>'+(kind==='photo'&&editable?'<div class="gallery" data-image="'+id+'"></div>':'')+'</div></details></article>';
+}
+function groupedCards(arr,editable){
+ const groups=new Map();
+ for(const r of [...arr].sort((a,b)=>recordDay(b).localeCompare(recordDay(a))||(Date.parse(b.updated_at)||0)-(Date.parse(a.updated_at)||0))){
+   const label=recordDay(r).slice(0,7)||'undated';
+   if(!groups.has(label))groups.set(label,[]);
+   groups.get(label).push(r);
+ }
+ return [...groups].map(([ym,list])=>'<div class="log-month"><h3>'+e(ym==='undated'?'未填写日期':ym.slice(0,4)+' 年 '+Number(ym.slice(5))+' 月')+'</h3>'+list.map(r=>card(r,editable)).join('')+'</div>').join('')||empty;
+}
+function journal(){
+ const arr=rows.filter(r=>r.plan_year===year&&rowVisible(r)&&Object.hasOwn(journalLabels,r.kind)&&(
+   journalFilter==='all'||(journalFilter==='todo'?['event','activity','wish'].includes(r.kind)&&!r.data?.done:journalFilter==='private'?r.private:r.kind===journalFilter&&!r.private)));
+ const filters=Object.entries(journalFilters).map(([key,name])=>'<button type="button" class="quiet" data-journal-filter="'+key+'" aria-pressed="'+(journalFilter===key)+'">'+name+'</button>').join('');
+ return section(year+' 年家庭记录','<p class="muted">换年份看历史。点开卡片看详情；心情与谈心的历史仍在各自模块内。</p><div class="log-filters" role="group" aria-label="按类别筛选">'+filters+'</div>'+groupedCards(arr,false),'journal-surface');
+}
+function recordSection(kind,{form=true,filter=()=>true}={}){
+ const arr=(kind==='anniversary'?rows:familyRows()).filter(r=>r.kind===kind&&rowVisible(r)&&filter(r));
+ return section(conf[kind].title,(form?recordForm(kind):'')+groupedCards(arr,true));
 }
 function care(){
  return section('三级关怀怎么做','<p class="note">先听对方真正需要什么，再解决问题。旅行和礼物不代替沟通，也不需要等到发生矛盾才安排陪伴。</p><div class="levels">'+levels.map(([a,b,c])=>'<div class="level"><h3>'+e(a)+'</h3><small>'+e(b)+'</small><p>'+e(c)+'</p></div>').join('')+'</div>')+recordSection('event');
@@ -317,10 +358,11 @@ function reminders(){
  return messageInbox()+section('近期与待办','<p class="muted">查看未来 7 天的活动和纪念日，以及到期未完成的沟通跟进。</p>'+(list?'<ul class="list reminder-list">'+list+'</ul>':'<p>接下来 7 天没有需要处理的提醒。</p>'));
 }
 function rootView(){
- if(['annual','plan','activity','surprise'].includes(view))return 'plan';
+ if(['annual','plan','activity','surprise'].includes(view))return 'reminders';
  if(Object.hasOwn(interactionLoaders,view))return 'home';
  if(view==='data')return 'data';
- return view==='home'?'home':'expense';
+ if(view==='reminders')return 'reminders';
+ return view==='home'?'home':'journal';
 }
 function disposeInteraction(){
  const current=activeInteraction;
@@ -363,12 +405,12 @@ function render(){
  if(startPush){void refreshPush();void refreshPreferences();}
  if(view!=='data'){$('account-panel').hidden=true;$('change-password').reset();}
  rendered=new Map(rows.map(x=>[x.id,x]));
- const item=features.find(([id])=>id===view)|| (Object.hasOwn(interactionTitles,view)?[view,interactionTitles[view]]:null);
+ const item=features.find(([id])=>id===view)|| (view==='journal'?['journal','幸福记录']:null)|| (Object.hasOwn(interactionTitles,view)?[view,interactionTitles[view]]:null);
  $('home-overview').innerHTML=home();
  document.body.dataset.panel=view;
  $('feature-area').hidden=!item;
  if(item)$('feature-title').textContent=item[1];
- const panel=({annual,plan,care,activity:()=>recordSection('activity'),surprise:()=>section('只属于自己的惊喜','<p>这个入口新建的惊喜只对你可见；另一位家庭成员不会看到它的内容或提醒。</p>')+recordSection('activity',{filter:r=>r.private&&r.author_id===api.getUser()?.id}),expense:()=>stats()+recordSection('expense'),wish:()=>recordSection('wish'),anniversary:()=>recordSection('anniversary'),photo:()=>recordSection('photo'),reminders,report,backup})[view];
+ const panel=({annual,plan,care,journal,activity:()=>recordSection('activity'),surprise:()=>section('只属于自己的惊喜','<p>这个入口新建的惊喜只对你可见；另一位家庭成员不会看到它的内容或提醒。</p>')+recordSection('activity',{filter:r=>r.private&&r.author_id===api.getUser()?.id}),expense:()=>stats()+recordSection('expense'),wish:()=>recordSection('wish'),anniversary:()=>recordSection('anniversary'),photo:()=>recordSection('photo'),reminders,report,backup})[view];
  $('content').innerHTML=panel?panel():'';
  drawInteraction(view);
 
@@ -389,7 +431,7 @@ function go(to,{quick=false,initial=null}={}){
  interactionInitial=initial;view=to;quickKind=quick?to:'';if(to==='reminders')markRemindersRead();render();
  if(linked){
    const card=[...$('content').querySelectorAll('[data-record]')].find(el=>el.dataset.record===linked.id);
-   if(card){card.scrollIntoView({block:'center',behavior:motion()});card.focus({preventScroll:true});return;}
+   if(card){openCard(card);return;}
  }
  const target=quick?$('content').querySelector('form[data-form="'+to+'"]'):null;
  if(target){target.scrollIntoView({block:'start',behavior:motion()});target.querySelector(to==='expense'?'[name=amount]':'[name=plan]')?.focus({preventScroll:true});}
@@ -515,6 +557,28 @@ $('content').addEventListener('submit',event=>{
  const form=event.target.closest('form[data-form]');
  if(form){const fields=new FormData(form);void work(()=>saveForm(form,fields),'已保存到云端。');}
 });
+function openCard(card){
+ if(!card)return;
+ const detail=card.querySelector('details');
+ if(detail){openCards.add(detail.dataset.cardKey);detail.open=true;}
+ card.scrollIntoView({block:'center',behavior:motion()});card.focus({preventScroll:true});
+}
+function jump(id){
+ const row=rendered.get(id);
+ if(!row||!rowVisible(row)||busy||!leave())return;
+ if(row.kind!=='anniversary')year=row.plan_year;if(row.plan_month)month=row.plan_month;
+ view=row.kind==='activity'&&row.private?'surprise':({event:'care',activity:'activity',anniversary:'anniversary',expense:'expense',wish:'wish',photo:'photo',year:'annual',month:'plan'})[row.kind];
+ if(!view)return;
+ quickKind='';render();
+ const card=[...$('content').querySelectorAll('[data-record]')].find(el=>el.dataset.record===row.id);
+ if(card)openCard(card);
+ else $('feature-area').scrollIntoView({block:'start',behavior:motion()});
+}
+$('content').addEventListener('toggle',event=>{
+ const d=event.target;
+ if(!d.matches('details[data-card-key]')||!d.isConnected)return;
+ if(d.open)openCards.add(d.dataset.cardKey);else openCards.delete(d.dataset.cardKey);
+},true);
 $('content').addEventListener('click',event=>{
  const b=event.target.closest('button');
  if(!b||busy)return;
@@ -529,14 +593,11 @@ $('content').addEventListener('click',event=>{
    if(n.entry_id&&rendered.has(n.entry_id))b.dataset.jump=n.entry_id;
    else{if(n.verb!=='removed'){go(noticeView[n.category]||'reminders',{initial:['mood','talk'].includes(n.category)?n.entry_id:null});}return;}
  }
- if(b.dataset.jump){
-   const row=rendered.get(b.dataset.jump);
-   if(row&&leave()){
-     if(row.kind!=='anniversary')year=row.plan_year;if(row.plan_month)month=row.plan_month;
-     view=row.kind==='activity'&&row.private?'surprise':({event:'care',activity:'activity',anniversary:'anniversary',expense:'expense',wish:'wish',photo:'photo',year:'annual',month:'plan'})[row.kind];quickKind='';render();
-     const card=[...$('content').querySelectorAll('[data-record]')].find(el=>el.dataset.record===row.id);
-     card?.scrollIntoView({block:'center',behavior:motion()});card?.focus({preventScroll:true});
-   }
+ if(b.dataset.jump){jump(b.dataset.jump);return;}
+ if(b.dataset.journalFilter){
+   journalFilter=b.dataset.journalFilter;
+   $('content').innerHTML=journal();
+   $('content').querySelector('[data-journal-filter="'+journalFilter+'"]')?.focus({preventScroll:true});
    return;
  }
  if(b.dataset.quick){go(b.dataset.quick,{quick:true});return;}
@@ -570,6 +631,7 @@ $('home-overview').addEventListener('click',event=>{
  if(b?.dataset.moodQuick)go('mood',{initial:b.dataset.moodQuick});
  else if(b?.dataset.quick)go(b.dataset.quick,{quick:true});
  else if(b?.dataset.go)go(b.dataset.go);
+ else if(b?.dataset.jump)jump(b.dataset.jump);
 });
 $('close-feature').addEventListener('click',()=>{
  if(busy)return;
