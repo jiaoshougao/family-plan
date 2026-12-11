@@ -11,16 +11,24 @@
 <link rel="apple-touch-icon" href="./icon-192.png"><link rel="stylesheet" href="./style.css">
 </head><body>
 <main class="shell">
-  <header class="brand"><div class="brand-logo" aria-hidden="true">⌂</div><div><div class="overline">OUR LITTLE FAMILY</div><strong>我们的幸福计划</strong></div><button id="account" type="button" class="quiet" hidden>改密码</button><button id="logout" type="button" class="quiet" hidden>退出</button></header>
+  <header class="brand"><div class="brand-logo" aria-hidden="true">♡</div><div><div class="overline">OUR LITTLE FAMILY</div><strong>我们的幸福计划</strong></div><button id="profile" type="button" class="quiet profile" aria-label="当前登录：我的" hidden></button></header>
   <p id="status" class="status" role="status" aria-live="polite">正在打开小家…</p>
   <section id="landing" class="surface intro">
     <div class="overline">相伴的每一天</div><h1>一起把日子<br>过成喜欢的样子。</h1><p>记下每一次认真陪伴，也给彼此留一点惊喜。</p>
     <form id="login" hidden><label>邮箱<input name="email" type="email" autocomplete="username" required></label><label>密码<input name="password" type="password" autocomplete="current-password" required></label><button>登录小家</button><small>仅限已绑定的夫妻账号。这里不提供公开注册。</small></form>
+    <button type="button" id="unbound-logout" class="quiet" hidden>退出</button>
     <form id="initial-password" hidden><p id="initial-email"></p><label>新密码<input name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label><label>再次输入新密码<input name="confirm" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label><button>设置密码</button> <button type="button" id="initial-cancel" class="quiet">返回登录</button></form>
   </section>
   <div id="app" hidden>
-    <section class="hero"><div><div class="overline" id="family"></div><h1>今天，也靠近一点。</h1><p>生活不必排得满，重要的人记得留时间。</p></div><div class="calendar"><label for="year">计划年份</label><select id="year"></select><label for="month">查看月份</label><select id="month"></select></div></section>
-    <nav class="nav" aria-label="功能导航"><button data-view="home">首页</button><button data-view="plan">计划与打卡</button><button data-view="care">沟通与关怀</button><button data-view="activity">出游与惊喜</button><button data-view="expense">幸福基金</button><button data-view="memories">心愿与纪念</button><button data-view="data">报告与备份</button></nav>
+    <div class="app-toolbar"><span id="family" class="family-name"></span><div class="calendar"><label for="year">年份</label><select id="year"></select><label for="month">月份</label><select id="month"></select></div></div>
+    <nav class="nav bottom-nav" aria-label="功能导航">
+      <button type="button" data-view="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7M5.5 10v10h13V10M10 20v-6h4v6"/></svg><span>首页</span></button>
+      <button type="button" data-view="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M8 3.5v4M16 3.5v4M4 10h16m-11 5 2 2 4-4"/></svg><span>计划</span></button>
+      <button type="button" data-view="expense"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5h-3v14h14v-14h-3M8 12h8m-8 4h8"/><rect x="8" y="3.5" width="8" height="5" rx="1.5"/></svg><span>记录</span></button>
+      <button type="button" data-view="data"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg><span>我的</span></button>
+    </nav>
+    <section id="profile-panel" class="surface profile-panel" hidden><div><small>当前登录</small><h2 id="profile-name">家庭成员</h2></div><div class="actions"><button type="button" id="account" class="quiet">改密码</button><button type="button" id="logout" class="quiet">退出</button></div></section>
+    <div id="subnav"></div>
     <section id="account-panel" class="surface no-print" hidden><h2>修改密码</h2><p>设置成功后请用新密码重新登录。请不要把密码告诉任何人。</p>
       <form id="change-password"><div class="fields"><label>当前密码<input name="oldPassword" type="password" autocomplete="current-password" required></label><label>新密码<input name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label><label>再次输入新密码<input name="confirm" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label></div><button>保存新密码</button></form></section>
     <div id="content"></div>

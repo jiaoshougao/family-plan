@@ -1,5 +1,5 @@
 import * as api from './api.js';
-import {tasks, themes, kinds, yearId, monthId, yearDefault, monthDefault, toCents, metrics, fmt, today, pad, isDate, nextAnniversary, backupRows, photoTypeFromBytes,photoTypes} from './model.js';
+import {tasks, themes, kinds, yearId, monthId, yearDefault, monthDefault, toCents, metrics, fmt, today, pad, isDate, nextAnniversary, isLegacy, reminderItems, backupRows, photoTypeFromBytes,photoTypes} from './model.js';
 const $=id=>document.getElementById(id);
 const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const levels=[
@@ -16,7 +16,7 @@ const conf={
  anniversary:{title:'生日与纪念日',heading:'添加纪念日',fields:[['title','名称','text',1],['type','类型','select',1,types.anniversary],['date','原始日期（每年重复）','date',1],['note','备注','textarea']]},
  photo:{title:'幸福相册',heading:'添加照片',fields:[['record_date','拍摄日期','date',1],['title','照片说明','text',1],['photo','照片（最多 5 MB）','file',1]]}
 };
-let rows=[],family=null,view='home',year=new Date().getFullYear(),month=new Date().getMonth()+1,epoch=0;
+let rows=[],family=null,actors=new Map(),quickKind='',view='home',year=new Date().getFullYear(),month=new Date().getMonth()+1,epoch=0;
 let readSequence=0, setupLink=null;
 const arrivingHash=location.hash;
 if(arrivingHash&&/(?:^#|&)(?:access_token|refresh_token|error|error_code|type)=/.test(arrivingHash))history.replaceState(null,'',location.pathname+location.search);
@@ -27,10 +27,10 @@ const span=(x,name='span')=>'<'+name+'>'+e(x)+'</'+name+'>';
 function status(msg,bad=false){$('status').textContent=msg;$('status').dataset.error=String(bad);}
 function revoke(){for(const url of urls)URL.revokeObjectURL(url);urls.clear();}
 function clear(){
-  epoch++;family=null;rows=[];busy=false;dirty=false;editSnapshot=null;rendered.clear();lastRead=0;revoke();
-  $('app').hidden=true;$('landing').hidden=false;$('login').hidden=!api.configured;$('content').replaceChildren();$('logout').hidden=!api.getUser();
+  epoch++;family=null;rows=[];actors.clear();quickKind='';busy=false;dirty=false;editSnapshot=null;rendered.clear();lastRead=0;revoke();
+  $('app').hidden=true;$('landing').hidden=false;$('login').hidden=!api.configured;$('content').replaceChildren();$('unbound-logout').hidden=!api.getUser();$('profile').hidden=true;$('profile').textContent='';$('profile-panel').hidden=true;$('profile-name').textContent='家庭成员';
   setupLink=null;$('initial-password').hidden=true;$('initial-password').reset();$('initial-email').textContent='';
-  $('account').hidden=true;$('account-panel').hidden=true;$('change-password').reset();
+  $('account-panel').hidden=true;$('change-password').reset();
   $('login').reset();$('family').textContent='';$('sync').textContent='';view='home';
 }
 function showSync(){ $('sync').textContent=lastRead?'上次同步 '+new Date(lastRead).toLocaleTimeString('zh-CN'):'尚未同步';}
@@ -51,10 +51,21 @@ async function enter(){
   const stamp=epoch;
   const f=await api.household();
   if(stamp!==epoch)return;
-  $('logout').hidden=false;
-  if(!f){$('login').hidden=true;status('这个账号尚未绑定家庭。请由管理员绑定后重新登录。',true);return;}
-  family=f;$('account').hidden=false;$('family').textContent=f.label;$('landing').hidden=true;$('app').hidden=false;
+  if(!f){$('unbound-logout').hidden=false;$('login').hidden=true;status('这个账号尚未绑定家庭。请由管理员绑定后重新登录。',true);return;}
+  const names=await api.actorLabels().catch(()=>[]);
+  if(stamp!==epoch)return;
+  actors=new Map(names.map(r=>[r.user_id,r.nickname]));
+  const nickname=actors.get(api.getUser()?.id)||'家庭成员';
+  family=f;$('profile-name').textContent=nickname;$('profile').textContent=nickname;
+  $('profile').setAttribute('aria-label','当前登录：'+nickname+'，打开我的');$('profile').hidden=false;
+  $('family').textContent=f.label;$('landing').hidden=true;$('app').hidden=false;
   render();await sync({force:true});
+}
+function attribution(r){
+  if(!r?.id)return '';
+  const author=actors.get(r.author_id)||'家庭成员';
+  const editor=r.last_editor_id?(actors.get(r.last_editor_id)||'家庭成员'):'未记录';
+  return '<p class="attribution"><span>创建：'+e(author)+'</span><span>最近编辑：'+e(editor)+'</span>'+(isLegacy(r)?'<span class="tag">旧版导入</span>':'')+'</p>';
 }
 function stats(){
   const s=metrics(rows,year,month), m=find(monthId(year,month))||monthDefault(month);
@@ -64,16 +75,19 @@ const section=(title,body,cls='')=>'<section class="surface '+cls+'"><h2>'+e(tit
 const byDate=(a,b)=>(a.record_date||a.data?.date||'').localeCompare(b.record_date||b.data?.date||'');
 const empty='<p class="muted">还没有记录。</p>';
 function home(){
-  const m=find(monthId(year,month))||monthDefault(month), n=tasks.filter((_,i)=>m.data.checks?.[i]).length;
+  const row=find(monthId(year,month)), m=row||monthDefault(month), n=tasks.filter((_,i)=>m.data.checks?.[i]).length;
+  const y=find(yearId(year)), b=metrics(rows,year,month);
   const list=familyRows().filter(r=>r.kind==='activity'&&!r.data.done&&r.record_date>=today()).map(r=>({...r,when:r.record_date}));
   if(year===Number(today().slice(0,4)))for(const r of rows.filter(r=>r.kind==='anniversary')){const when=nextAnniversary(r.data.date);if(when)list.push({...r,when});}
   const next=list.sort((a,b)=>a.when.localeCompare(b.when)).slice(0,5);
-  const recent=next.map(x=>'<li>'+e(x.when.slice(5))+' · '+e(x.data.title||x.data.plan)+' <span class="tag">'+e(x.private?'仅自己可见':x.data.type||'')+'</span></li>').join('');
-  const pending=metrics(rows,year,month).pending;
-  return stats()+'<div class="grid">'+section(month+'月计划','<p class="notes">'+e(m.data.text||'还没安排')+'</p><small>'+(m.data.done?'本月计划已完成':'本月计划进行中')+'</small><div class="actions"><button data-go="plan">查看计划</button></div>')
-  +section('陪伴打卡','<p>本月完成 <strong>'+n+' / 8</strong> 项</p><progress value="'+n+'" max="8" aria-label="本月完成度"></progress><div class="actions"><button data-go="plan">去打卡</button></div>')
-  +section('近期活动',recent?'<ul class="list">'+recent+'</ul>':empty)
-  +section('别把要紧的话留太久','<p>还有 <strong>'+pending+'</strong> 件沟通记录待跟进。</p><div class="actions"><button data-go="care">查看跟进</button></div>')+'</div>';
+  const reminders=reminderItems(rows);
+  const recent=next.map(x=>'<li class="upcoming-item"><time datetime="'+e(x.when)+'">'+e(x.when.slice(5).replace('-','月'))+'日</time><div><strong>'+e(x.data.title||x.data.plan)+'</strong><small>'+e(x.private?'仅自己可见':x.data.type||'')+'</small>'+attribution(x)+'</div></li>').join('');
+  return '<section class="fund-card" aria-labelledby="fund-title"><div><p class="overline">OUR HAPPINESS FUND</p><h1 id="fund-title">年度剩余预算</h1><strong class="balance">'+fmt(b.left)+'</strong></div><div class="fund-breakdown"><span>年度预算 <strong>'+fmt(b.budget)+'</strong></span><span>已支出 <strong>'+fmt(b.spent)+'</strong></span></div>'+attribution(y)+'</section>'
+    +'<div class="quick-actions" aria-label="快速操作"><button type="button" data-quick="expense"><span aria-hidden="true">＋</span>记一笔支出</button><button type="button" data-quick="activity"><span aria-hidden="true">♡</span>安排约会</button></div>'
+    +'<div class="home-grid">'+section(month+'月陪伴打卡','<p class="check-count"><strong>'+n+'</strong><span> / 8 项完成</span></p><progress value="'+n+'" max="8" aria-label="本月完成度"></progress><p class="notes month-theme">'+e(m.data.text||'还没安排')+'</p>'+attribution(row)+'<div class="actions"><button data-go="plan" class="quiet">查看计划与打卡</button></div>','check-card')
+    +section('近期安排',recent?'<ul class="list upcoming-list">'+recent+'</ul>':'<p class="muted">还没有即将到来的安排，找一天留给彼此吧。</p><div class="actions"><button data-quick="activity" class="quiet">添加安排</button></div>','upcoming-card')+'</div>'
+    +'<button type="button" class="quiet reminder-link" data-go="reminders">提醒中心 <strong>'+reminders.length+'</strong> ›</button>'
+    +(b.pending?'<button type="button" class="quiet care-link" data-go="care">有 '+b.pending+' 件沟通记录待跟进 ›</button>':'');
 }
 function input(name,label,type,val,req=false,options=[]){
   const staticLabel=e(label);
@@ -88,16 +102,16 @@ function plan(){
   const y=find(yearId(year))||yearDefault(), m=find(monthId(year,month))||monthDefault(month);
   const s=metrics(rows,year,month);
   const cards=themes.map((_,i)=>{
-    const r=find(monthId(year,i+1))||monthDefault(i+1);
-    return '<button type="button" data-month="'+(i+1)+'" aria-current="'+(month===i+1)+'"><strong>'+(i+1)+'月 · '+(r.data.done?'已完成':'待安排')+'</strong><small>'+e(r.data.text)+'</small><small>预算 '+fmt(r.amount_cents)+' · 实付 '+fmt(metrics(rows,year,i+1).monthSpent)+'</small></button>';
+    const stored=find(monthId(year,i+1)), r=stored||monthDefault(i+1);
+    return '<button type="button" data-month="'+(i+1)+'" aria-current="'+(month===i+1)+'"><strong>'+(i+1)+'月 · '+(r.data.done?'已完成':'待安排')+'</strong><small>'+e(r.data.text)+'</small><small>预算 '+fmt(r.amount_cents)+' · 实付 '+fmt(metrics(rows,year,i+1).monthSpent)+'</small>'+(stored?'<small>'+e(isLegacy(stored)?'旧版导入 · ':'')+'创建：'+e(actors.get(stored.author_id)||'家庭成员')+' · 最近编辑：'+e(stored.last_editor_id?(actors.get(stored.last_editor_id)||'家庭成员'):'未记录')+'</small>':'')+'</button>';
   }).join('');
-  return stats()+section('年度幸福计划','<p>默认年度基金为 20,000 元。可以灵活调整，不用为了花完而消费。</p><p>全年月度计划预算 '+fmt(s.planned)+'；实际支出 '+fmt(s.spent)+'。</p><form data-form="year"><div class="fields">'+input('amount','年度基金（元）','money',y.amount_cents/100,true)+'</div><button>保存年度预算</button></form><div class="actions year-months">'+cards+'</div>')
-  +section(month+'月计划与陪伴打卡','<form data-form="month"><div class="fields">'+input('text','主题与安排','textarea',m.data.text)+input('amount','月度预算（元）','money',m.amount_cents/100,true)+input('done','月度计划已完成','checkbox',m.data.done)+'</div><div class="checks">'+tasks.map((t,i)=>'<label><input name="check'+i+'" type="checkbox" '+(m.data.checks?.[i]?'checked':'')+'>'+e(t)+'</label>').join('')+'</div><progress value="'+tasks.filter((_,i)=>m.data.checks?.[i]).length+'" max="8" aria-label="本月完成度"></progress>'+input('reflection','本月回顾','textarea',m.data.reflection)+'<button>保存本月计划和打卡</button></form>');
+  return stats()+section('年度幸福计划','<p>默认年度基金为 20,000 元。可以灵活调整，不用为了花完而消费。</p><p>全年月度计划预算 '+fmt(s.planned)+'；实际支出 '+fmt(s.spent)+'。</p>'+attribution(y)+'<form data-form="year"><div class="fields">'+input('amount','年度基金（元）','money',y.amount_cents/100,true)+'</div><button>保存年度预算</button></form><div class="actions year-months">'+cards+'</div>')
+  +section(month+'月计划与陪伴打卡',attribution(find(monthId(year,month)))+'<form data-form="month"><div class="fields">'+input('text','主题与安排','textarea',m.data.text)+input('amount','月度预算（元）','money',m.amount_cents/100,true)+input('done','月度计划已完成','checkbox',m.data.done)+'</div><div class="checks">'+tasks.map((t,i)=>'<label><input name="check'+i+'" type="checkbox" '+(m.data.checks?.[i]?'checked':'')+'>'+e(t)+'</label>').join('')+'</div><progress value="'+tasks.filter((_,i)=>m.data.checks?.[i]).length+'" max="8" aria-label="本月完成度"></progress>'+input('reflection','本月回顾','textarea',m.data.reflection)+'<button>保存本月计划和打卡</button></form>');
 }
 function defaultDate(){return Number(today().slice(0,4))===year?today():year+'-'+pad(month)+'-01';}
 function recordForm(kind){
   const spec=conf[kind], row=editSnapshot?.kind===kind?editSnapshot:null;
-  const vals={record_date:defaultDate(),date:defaultDate(),amount:0,...row?.data};
+  const vals={record_date:defaultDate(),date:defaultDate(),amount:0,...(quickKind===kind&&kind==='activity'?{type:'夫妻约会'}:{}),...row?.data};
   if(row){vals.record_date=row.record_date;vals.amount=row.amount_cents/100;vals.private=row.private;}
   const fields=spec.fields.filter(([n])=>!(row&&(n==='photo'||(n==='private'&&row.author_id!==api.getUser()?.id))));
   const form='<form data-form="'+kind+'"><h3>'+e(row?'编辑记录':spec.heading)+'</h3><div class="fields">'+fields.map(([n,l,t,r,o])=>input(n,l,t,vals[n],r,o)).join('')+'</div><div class="actions"><button>'+(row?'保存修改':'保存')+'</button>'+(row?'<button type="button" class="quiet" data-cancel>取消编辑</button>':'')+'</div></form>';
@@ -116,7 +130,7 @@ function recordSection(kind,{form=true,filter=()=>true}={}){
  const list=arr.map(r=>{
    const id=e(r.id), owner=r.author_id===api.getUser()?.id;
    const btn=(act,label,classes='quiet')=>'<button type="button" class="'+classes+'" data-action="'+act+'" data-id="'+id+'">'+label+'</button>';
-   return '<article class="record notes"><small>'+e(r.record_date)+'</small> '+details(r)
+   return '<article class="record notes" data-record="'+id+'" tabindex="-1"><small>'+e(r.record_date)+'</small> '+details(r)+attribution(r)
     +'<div class="actions">'+(['event','activity','wish'].includes(kind)?btn('toggle',r.data.done?'重新打开':kind==='event'?'标记已解决':'标记完成'):'')
     +(kind==='event'?btn('edit','编辑／记录跟进'):btn('edit','编辑'))+(kind==='photo'?btn('photo','查看照片'):'')
     +((kind!=='photo'||owner)?btn('delete','删除','del'):'')+'</div>'
@@ -133,20 +147,42 @@ function data(){
  return stats()+section(year+' 年幸福回顾','<div class="report-grid">'+report.map(([k,v])=>'<div><small>'+e(k)+'</small><strong>'+v+'</strong></div>').join('')+'</div><p>全年计划预算 '+fmt(s.planned)+'，实际支出 '+fmt(s.spent)+'，待跟进 '+s.pending+' 件。已完成打卡 '+r.filter(x=>x.kind==='month').reduce((n,x)=>n+tasks.filter((_,i)=>x.data.checks?.[i]).length,0)+' 项。</p><div class="actions"><button class="quiet" data-print>打印 / 保存 PDF</button></div>')
   +section('历史备份与迁移','<p>备份包含当前账号可见的全部年份；自己的私密惊喜也会写入备份，请勿上传到公开仓库或转发。</p><p>两人请分别保管各自备份。旧版请使用「导出全部记录 JSON」。导入只补缺项，不覆盖云端原记录；旧版日常小惊喜默认仅导入账号可见。照片可选纳入备份。</p><div class="actions"><button data-export>导出数据</button><button class="quiet" data-export="full">导出数据和照片</button></div><form data-form="import"><label>选择 JSON 备份<input type="file" name="backup" required accept=".json,application/json"></label><button>预检并导入</button></form>','no-print');
 }
+function reminders(){
+ const items=reminderItems(rows);
+ const list=items.map(({row,day,label,overdue})=>{
+   const d=row.data||{}, title=row.kind==='event'?'有一件沟通记录待跟进':d.title||d.plan||label;
+   return '<li class="reminder-item"><div><div class="reminder-meta">'+e(day)+' · '+e(label)+(overdue?' <span class="tag overdue">已到期</span>':'')+(row.private?' <span class="tag">仅自己可见</span>':'')+'</div><strong>'+e(title)+'</strong></div><button type="button" class="quiet" data-jump="'+e(row.id)+'">查看</button></li>';
+ }).join('');
+ return section('提醒中心','<p class="muted">查看未来 7 天的活动和纪念日，以及到期未完成的沟通跟进。</p>'+(list?'<ul class="list reminder-list">'+list+'</ul>':'<p>接下来 7 天没有需要处理的提醒。</p>'));
+}
+const planTabs=[['plan','年度与打卡'],['activity','出游与惊喜']];
+const recordTabs=[['expense','幸福基金'],['care','沟通与关怀'],['memories','心愿与纪念'],['reminders','提醒中心']];
+function rootView(){return planTabs.some(([v])=>v===view)?'plan':recordTabs.some(([v])=>v===view)?'expense':view;}
 function render(){
  if(!family)return;
  revoke();const yrs=[...new Set([year,...Array.from({length:22},(_,i)=>2025+i),...rows.map(x=>x.plan_year)])].sort((a,b)=>a-b);
  $('year').innerHTML=yrs.map(y=>'<option value="'+y+'" '+(y===year?'selected':'')+'>'+y+' 年</option>').join('');
  $('month').innerHTML=themes.map((_,i)=>'<option value="'+(i+1)+'" '+(i+1===month?'selected':'')+'>'+(i+1)+' 月</option>').join('');
- document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.view===view)));
+ const current=rootView();
+ document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.view===current)));
+ const tabs=current==='plan'?planTabs:current==='expense'?recordTabs:null;
+ $('subnav').innerHTML=tabs?'<nav class="subnav" aria-label="当前分类">'+tabs.map(([v,l])=>'<button type="button" class="quiet" data-subview="'+v+'" aria-current="'+(v===view)+'">'+e(l)+'</button>').join('')+'</nav>':'';
+ $('profile-panel').hidden=view!=='data';
+ if(view!=='data'){$('account-panel').hidden=true;$('change-password').reset();}
  rendered=new Map(rows.map(x=>[x.id,x]));
- $('content').innerHTML=({home,plan,care,activity:()=>recordSection('activity'),expense:()=>stats()+recordSection('expense'),memories:()=>recordSection('wish')+recordSection('anniversary')+recordSection('photo'),data})[view]();
+ $('content').innerHTML=({home,plan,care,activity:()=>recordSection('activity'),expense:()=>stats()+recordSection('expense'),memories:()=>recordSection('wish')+recordSection('anniversary')+recordSection('photo'),reminders,data})[view]();
 }
 function leave(){
  if((dirty||editSnapshot)&&!confirm('放弃未保存的编辑？'))return false;
  dirty=false;editSnapshot=null;return true;
 }
-function go(to){if(!busy&&leave()){view=to;render();}}
+function go(to,{quick=false}={}){
+ if(busy||!leave())return;
+ view=to;quickKind=quick?to:'';render();
+ const target=quick?$('content').querySelector('form[data-form="'+to+'"]'):null;
+ if(target){target.scrollIntoView({block:'start',behavior:'smooth'});target.querySelector(to==='expense'?'[name=amount]':'[name=plan]')?.focus({preventScroll:true});}
+ else if(window.scrollY>150)window.scrollTo({top:0,behavior:'smooth'});
+}
 async function work(task,msg,{refresh=true}={}){
  if(busy)return;busy=true;readSequence++;
  const stamp=epoch;
@@ -155,7 +191,7 @@ async function work(task,msg,{refresh=true}={}){
  try{
   const result=await task();
   if(stamp!==epoch)return;
-  if(refresh){busy=false;dirty=false;editSnapshot=null;render();await sync({force:true,quiet:true});}
+  if(refresh){busy=false;dirty=false;editSnapshot=null;quickKind='';render();await sync({force:true,quiet:true});}
   if(stamp===epoch)status(result||msg);
  }catch(err){if(stamp===epoch)status(err.message||'操作失败。',true);}
  finally{if(stamp===epoch){busy=false;document.querySelectorAll('#app button,#app select').forEach(x=>x.disabled=false);}}
@@ -209,9 +245,9 @@ function blobToData(blob){return new Promise((resolve,reject)=>{const r=new File
 async function exportFile(withPhotos){
  const stamp=epoch, list=await api.list(family.id), out=[];
  if(stamp!==epoch)return;
- for(const {id,kind,plan_year,plan_month,record_date,private:secret,amount_cents,data} of list){
+ for(const {id,kind,plan_year,plan_month,record_date,private:secret,amount_cents,data,origin} of list){
    if(stamp!==epoch)return;
-   const item={id,kind,plan_year,plan_month,record_date,private:secret,amount_cents,data:{...data}};
+   const item={id,kind,plan_year,plan_month,record_date,private:secret,amount_cents,data:{...data},...(origin==='legacy_v1'?{origin}:{})};
    if(kind==='photo'){
      delete item.data.path;
      if(withPhotos)item.photo=await blobToData(await api.getPhoto(data.path));
@@ -266,6 +302,17 @@ $('content').addEventListener('click',event=>{
  const b=event.target.closest('button');
  if(!b||busy)return;
  if(b.hasAttribute('data-cancel')){if(leave())render();return;}
+ if(b.dataset.jump){
+   const row=rendered.get(b.dataset.jump);
+   if(row&&leave()){
+     if(row.kind!=='anniversary')year=row.plan_year;
+     view=({event:'care',activity:'activity',anniversary:'memories'})[row.kind];quickKind='';render();
+     const card=[...$('content').querySelectorAll('[data-record]')].find(el=>el.dataset.record===row.id);
+     card?.scrollIntoView({block:'center',behavior:'smooth'});card?.focus({preventScroll:true});
+   }
+   return;
+ }
+ if(b.dataset.quick){go(b.dataset.quick,{quick:true});return;}
  if(b.dataset.go){go(b.dataset.go);return;}
  if(b.dataset.month){if(leave()){month=Number(b.dataset.month);render();}return;}
  if(b.hasAttribute('data-print')){window.print();return;}
@@ -287,6 +334,8 @@ $('content').addEventListener('click',event=>{
  }
 });
 document.querySelector('.nav').addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(b)go(b.dataset.view);});
+$('subnav').addEventListener('click',e=>{const b=e.target.closest('[data-subview]');if(b)go(b.dataset.subview);});
+$('profile').addEventListener('click',()=>go('data'));
 for(const [id,set] of [['year',v=>{year=v;}],['month',v=>{month=v;}]]){
  $(id).addEventListener('change',e=>{if(!busy&&leave()){set(Number(e.target.value));render();}else e.target.value=id==='year'?year:month;});
 }
@@ -299,11 +348,13 @@ $('login').addEventListener('submit',async event=>{
  catch(err){f.elements.password.value='';status(err.message,true);}
  finally{b.disabled=false;}
 });
-$('logout').addEventListener('click',async()=>{
+async function endSession(){
  if(!leave())return;
  const revokeServer=api.logout();clear();
  try{await revokeServer;status('已退出。');}catch{status('已清除本机登录。服务器未确认会话撤销。',true);}
-});
+}
+$('logout').addEventListener('click',endSession);
+$('unbound-logout').addEventListener('click',endSession);
 api.watchUser(()=>{clear();status('登录已过期，请重新登录。',true);});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void sync({quiet:true});});
 window.addEventListener('online',()=>void sync());

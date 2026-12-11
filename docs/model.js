@@ -41,6 +41,7 @@ export function photoTypeFromBytes(buffer) {
 const str=x=>String(x??'');
 const bo=x=>x===true;
 const obj=x=>x && typeof x==='object' && !Array.isArray(x);
+export const isLegacy = r => r?.origin==='legacy_v1'||typeof r?.id==='string'&&r.id.startsWith('v1-');
 const make=(kind,id,y,amount_cents,data,record_date=null,plan_month=null,hidden=false)=>({kind,id,plan_year:y,plan_month,record_date,private:hidden,amount_cents,data});
 export function legacyRows(file){
   if(file?.version!==1||!obj(file.years))throw new Error('不是旧版本导出的 JSON。');
@@ -67,7 +68,7 @@ export function legacyRows(file){
   }
   if(list.some(x=>new TextEncoder().encode(JSON.stringify(x.data)).length>=100000))throw new Error('旧备份有单条内容过长。请保留原备份，再拆分该条记录后重新导入。');
   if(new Set(list.map(x=>x.id)).size!==list.length)throw new Error('备份内有重复记录 ID。');
-  return list;
+  return list.map(row=>({...row,origin:'legacy_v1'}));
 }
 export function backupRows(file){
   if(file?.version===1)return legacyRows(file);
@@ -83,6 +84,7 @@ export function backupRows(file){
       ||(x.kind!=='month'&&x.plan_month!=null))throw new Error('备份包含无效或重复条目。');
     ids.add(x.id);
     const row=make(x.kind,x.id,x.plan_year,x.amount_cents,x.data,x.record_date??null,x.plan_month??null,bo(x.private));
+    if(isLegacy(x))row.origin='legacy_v1';
     if(x.kind==='photo'&&typeof x.photo==='string')row.photo=x.photo;
     return row;
   });
@@ -94,4 +96,21 @@ export function nextAnniversary(date,ref=today()){
  const yr=Number(ref.slice(0,4));
  const at=y=>{const d=y+date.slice(4);return isDate(d)?d:y+'-02-28';};
  return at(yr)>=ref?at(yr):at(yr+1);
+}
+
+// Pass local calendar day, not a UTC timestamp, so dates stay stable across timezones.
+export function reminderItems(rows,ref=today(),limitDays=7){
+  if(!isDate(ref))return [];
+  const end=new Date(ref+'T00:00:00Z');
+  end.setUTCDate(end.getUTCDate()+limitDays);
+  const until=end.toISOString().slice(0,10), items=[];
+  for(const row of rows){
+    const data=row.data||{};
+    let day=null,label='';
+    if(row.kind==='activity'&&!data.done&&isDate(row.record_date)&&row.record_date>=ref){day=row.record_date;label=data.type||'活动计划';}
+    else if(row.kind==='anniversary'){day=nextAnniversary(data.date,ref);label=data.type||'纪念日';}
+    else if(row.kind==='event'&&!data.done&&isDate(data.follow)){day=data.follow;label='沟通跟进';}
+    if(day&&day<=until)items.push({row,day,label,overdue:day<ref});
+  }
+  return items.sort((a,b)=>a.day.localeCompare(b.day)||String(a.row.id).localeCompare(String(b.row.id)));
 }

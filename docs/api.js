@@ -85,6 +85,10 @@ export async function household(){
   const [f]=await authReq(table('happiness_families',{select:'id,label',id:'eq.'+m.family_id}));
   return f||null;
 }
+export async function actorLabels(){
+  const result=await authReq('/rest/v1/rpc/happiness_actor_labels',{method:'POST',body:{}});
+  return Array.isArray(result)?result:[];
+}
 export async function list(family_id){
   const q={family_id:'eq.'+family_id,select:'*',order:'id.asc',limit:250};
   const all=[];
