@@ -11,10 +11,11 @@ const settings = {
   vapidPrivate:Deno.env.get('FAMILY_PUSH_VAPID_PRIVATE'),
   cronSecret:Deno.env.get('FAMILY_PUSH_CRON_SECRET'),
 };
-type Job = {subscription_id:string; endpoint:string; p256dh:string; auth_secret:string; digest_day?:string; lease?:string};
+type Job = {subscription_id:string; endpoint:string; p256dh:string; auth_secret:string; digest_day?:string; notice_id?:string; lease?:string};
 type Outcome = 'sent'|'expire'|'retry'|'failed';
 class ResponseError extends Error{
   status:number;
+  dbCode?:string;
   constructor(status:number){super('Request rejected');this.status=status;}
 }
 function response(code:number, body:object, origin?:string){
@@ -48,7 +49,7 @@ async function rpc(name:string, args:object={}){
     method:'POST',headers:{apikey:settings.service!,Authorization:'Bearer '+settings.service!,
       'content-type':'application/json'},body:JSON.stringify(args),redirect:'error',signal:AbortSignal.timeout(8000),
   });
-  if(!r.ok){await r.body?.cancel();throw new ResponseError(503);}
+  if(!r.ok){const e=new ResponseError(503);try{e.dbCode=(await r.json()).code;}catch{}throw e;}
   return r.json();
 }
 async function actorFor(req:Request){
@@ -70,9 +71,12 @@ async function send(row:Job):Promise<Outcome>{
   const sub=subscription({endpoint:row.endpoint,keys:{p256dh:row.p256dh,auth:row.auth_secret}});
   if(!sub)return 'expire';
   try{
-    const details=webpush.generateRequestDetails(sub,JSON.stringify(genericPayload),{
+    // A separate collapse key preserves different notifications; retries reuse one stable key.
+    const topic=row.notice_id?.replaceAll('-','');
+    const id=topic&&/^[a-f0-9]{32}$/.test(topic)?topic:null;
+    const details=webpush.generateRequestDetails(sub,JSON.stringify(id?{...genericPayload,id}:genericPayload),{
       vapidDetails:{subject:settings.subject!,publicKey:settings.vapidPublic!,privateKey:settings.vapidPrivate!},
-      TTL:3600,urgency:'normal',topic:'family-plan-reminder',
+      TTL:3600,urgency:'normal',topic:id||'family-plan-reminder',
     });
     if(endpointUrl(details.endpoint)!==sub.endpoint)return 'expire';
     const headers=new Headers();
@@ -99,13 +103,24 @@ Deno.serve(async (req:Request)=>{
     const p=await jsonBody(req);
     if(p.action==='dispatch'){
       if(origin||!sameSecret(req.headers.get('x-family-cron-secret'),settings.cronSecret))throw new ResponseError(403);
-      const jobs:Job[]=await rpc('claim');
+      let jobs:Job[];
+      try{jobs=await rpc('notice_claim');}
+      catch(e){if(e instanceof ResponseError&&e.dbCode==='PGRST202')jobs=await rpc('claim');else throw e;}
       const stats={accepted:0,failed:0,retry:0,expired:0};
       for(let i=0;i<jobs.length;i+=5){
         await Promise.all(jobs.slice(i,i+5).map(async job=>{
-          const outcome=await send(job);
-          await rpc('finish',{sub_id:job.subscription_id,job_day:job.digest_day,job_lease:job.lease,outcome});
-          stats[outcome==='sent'?'accepted':outcome==='expire'?'expired':outcome]++;
+          const claim={sub_id:job.subscription_id,job_lease:job.lease};
+          if(job.notice_id){
+            const args={...claim,item_id:job.notice_id};
+            if(!await rpc('notice_check',args))return;
+            const outcome=await send(job);
+            await rpc('notice_finish',{...args,outcome});
+            stats[outcome==='sent'?'accepted':outcome==='expire'?'expired':outcome]++;
+          }else{
+            const outcome=await send(job);
+            await rpc('finish',{...claim,job_day:job.digest_day,outcome});
+            stats[outcome==='sent'?'accepted':outcome==='expire'?'expired':outcome]++;
+          }
         }));
       }
       return response(200,{ok:true,...stats});
