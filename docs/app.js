@@ -1,4 +1,4 @@
-import * as api from './api.js';
+import * as api from './api.js?v=20261211-notices5';
 import {tasks, themes, kinds, yearId, monthId, yearDefault, monthDefault, toCents, metrics, fmt, today, pad, isDate, nextAnniversary, isLegacy, reminderItems, backupRows, photoTypeFromBytes,photoTypes} from './model.js';
 const $=id=>document.getElementById(id);
 const reminderLaunch=new URLSearchParams(location.search).get('view')==='reminders';
@@ -11,13 +11,14 @@ const levels=[
 const types={activity:['日常小惊喜','夫妻约会','周末出游','短途旅行','节日纪念日','独立休息时间'],expense:['旅行','约会及出游','小惊喜','节日纪念日','临时关怀'],anniversary:['生日','结婚纪念日','其他纪念日']};
 const conf={
  event:{title:'委屈与沟通',heading:'新增沟通记录',fields:[['record_date','发生日期','date',1],['level','情况','select',1,levels.map(x=>x[0])],['follow','跟进日期','date'],['issue','发生什么／对方的感受','textarea',1],['solution','具体解决措施','textarea',1],['care','陪伴安排（可选）','textarea'],['result','沟通结果与后续跟进','textarea']]},
- activity:{title:'约会、出游与惊喜',heading:'添加活动',fields:[['record_date','计划日期','date',1],['type','活动类型','select',1,types.activity],['amount','预计费用（元）','money',1],['plan','具体安排','textarea',1],['private','仅自己可见','checkbox']]},
+ activity:{title:'约会、出游与惊喜',heading:'添加活动',fields:[['record_date','计划日期','date',1],['time','开始时间（北京时间，可选）','time'],['type','活动类型','select',1,types.activity],['amount','预计费用（元）','money',1],['plan','具体安排','textarea',1],['private','仅自己可见','checkbox']]},
  expense:{title:'幸福基金明细',heading:'登记支出',fields:[['record_date','消费日期','date',1],['type','支出类型','select',1,types.expense],['amount','实际金额（元）','money',1],['note','备注','textarea']]},
  wish:{title:'共同心愿',heading:'添加心愿',fields:[['title','心愿','text',1],['note','补充说明','textarea']]},
  anniversary:{title:'生日与纪念日',heading:'添加纪念日',fields:[['title','名称','text',1],['type','类型','select',1,types.anniversary],['date','原始日期（每年重复）','date',1],['note','备注','textarea']]},
  photo:{title:'幸福相册',heading:'添加照片',fields:[['record_date','拍摄日期','date',1],['title','照片说明','text',1],['photo','照片（最多 5 MB）','file',1]]}
 };
 let rows=[],family=null,actors=new Map(),quickKind='',remindersOpened=0,view='home',year=new Date().getFullYear(),month=new Date().getMonth()+1,epoch=0;
+let notices=[],noticeUnread=0,noticeOK=false;
 let readSequence=0, setupLink=null;
 const arrivingHash=location.hash;
 if(arrivingHash&&/(?:^#|&)(?:access_token|refresh_token|error|error_code|type)=/.test(arrivingHash))history.replaceState(null,'',location.pathname+location.search);
@@ -28,7 +29,7 @@ const span=(x,name='span')=>'<'+name+'>'+e(x)+'</'+name+'>';
 function status(msg,bad=false){for(const id of ['status','feature-status']){$(id).textContent=msg;$(id).dataset.error=String(bad);}}
 function revoke(){for(const url of urls)URL.revokeObjectURL(url);urls.clear();}
 function clear(){
-  epoch++;family=null;rows=[];actors.clear();quickKind='';remindersOpened=0;busy=false;dirty=false;editSnapshot=null;rendered.clear();lastRead=0;revoke();
+  epoch++;family=null;rows=[];notices=[];noticeUnread=0;noticeOK=false;$('notification-preferences').hidden=true;actors.clear();quickKind='';remindersOpened=0;busy=false;dirty=false;editSnapshot=null;rendered.clear();lastRead=0;revoke();
   $('app').hidden=true;$('landing').hidden=false;$('login').hidden=!api.configured;$('content').replaceChildren();$('home-overview').replaceChildren();$('feature-area').hidden=true;$('unbound-logout').hidden=!api.getUser();$('profile').hidden=true;$('profile-label').textContent='';$('header-reminders').hidden=true;$('reminder-badge').hidden=true;$('profile-panel').hidden=true;$('push-panel').hidden=true;$('profile-name').textContent='家庭成员';
   setupLink=null;$('initial-password').hidden=true;$('initial-password').reset();$('initial-email').textContent='';
   $('account-panel').hidden=true;$('change-password').reset();
@@ -40,11 +41,15 @@ async function sync({force=false,quiet=false}={}){
   if(!f||busy)return;
   const ticket=++readSequence;
   try{
-    const remote=(await api.list(f)).filter(r=>!r.private||r.author_id===api.getUser()?.id);
+    const [entries,inbox]=await Promise.all([api.list(f),api.noticeInbox().catch(()=>null)]);
+    const remote=entries.filter(r=>!r.private||r.author_id===api.getUser()?.id);
     if(stamp!==epoch||busy||ticket!==readSequence)return;
     const changed=JSON.stringify(rows.map(r=>[r.id,r.rev]))!==JSON.stringify(remote.map(r=>[r.id,r.rev]));
+    const freshNotices=Boolean(inbox)&&(JSON.stringify(inbox.items)!==JSON.stringify(notices)||inbox.unread!==noticeUnread);
+    if(inbox){notices=inbox.items;noticeUnread=inbox.unread;noticeOK=true;}else noticeOK=false;
     rows=remote;lastRead=Date.now();showSync();
-    if(force||(changed&&!dirty&&!editSnapshot))render();
+    if(force||((changed||freshNotices)&&!dirty&&!editSnapshot))render();
+    else if(freshNotices)badge(reminderItems(rows));
     if(force||(!quiet&&changed))status(dirty?'已检查云端变化。保存时会检查编辑冲突。':'已同步。');
   }catch(err){if(stamp===epoch&&ticket===readSequence)status(err.message,true);}
 }
@@ -127,9 +132,9 @@ function markRemindersRead(){
   try{localStorage.setItem(key,String(remindersOpened));}catch{}
 }
 function badge(items){
-  const n=view==='reminders'?0:items.filter(({row})=>!remindersOpened||(Date.parse(row.updated_at)||0)>remindersOpened).length;
+  const n=noticeOK?noticeUnread:view==='reminders'?0:items.filter(({row})=>!remindersOpened||(Date.parse(row.updated_at)||0)>remindersOpened).length;
   $('reminder-badge').hidden=!n;$('reminder-badge').textContent=n>9?'9+':n||'';
-  $('header-reminders').setAttribute('aria-label','打开提醒中心'+(n?'，本设备 '+n+' 条新提醒':''));
+  $('header-reminders').setAttribute('aria-label','打开提醒中心'+(n?'，'+n+' 条未读通知':''));
   return n;
 }
 const shortDate=d=>{const s=String(d||'').slice(0,10).split('-');return s.length===3?Number(s[1])+'月'+Number(s[2])+'日':'';};
@@ -219,7 +224,7 @@ function recordForm(kind){
 function details(r){
   const d=r.data;
   if(r.kind==='event')return '<strong>'+e(d.level)+'</strong> · '+(d.done?'已解决':'待跟进')+span(['感受：'+(d.issue||''),'解决措施：'+(d.solution||''),'陪伴：'+(d.care||'未安排'),'跟进日期：'+(d.follow||'未设置'),'沟通结果：'+(d.result||'未记录')].join('\n'),'p');
-  if(r.kind==='activity')return '<strong>'+e(d.type)+'</strong> · '+(d.done?'已完成':'待安排')+' · '+fmt(r.amount_cents)+(r.private?' <span class="tag">仅自己可见</span>':'')+span(d.plan,'p');
+  if(r.kind==='activity')return '<strong>'+e(d.type)+'</strong> · '+(d.done?'已完成':'待安排')+' · '+fmt(r.amount_cents)+(d.time?' · '+e(d.time):'')+(r.private?' <span class="tag">仅自己可见</span>':'')+span(d.plan,'p');
   if(r.kind==='expense')return '<strong>'+e(d.type)+'</strong> · '+fmt(r.amount_cents)+span(d.note,'p');
   if(r.kind==='anniversary')return '<strong>'+e(d.title)+'</strong> · '+e(d.type)+' · 每年 '+e(String(d.date||'').slice(5))+span(d.note,'p');
   return '<strong>'+e(d.title)+'</strong>'+(r.kind==='wish'?' · '+(d.done?'已实现':'想实现'):'')+span(d.note,'p');
@@ -231,7 +236,7 @@ function recordSection(kind,{form=true,filter=()=>true}={}){
    const btn=(act,label,classes='quiet')=>'<button type="button" class="'+classes+'" data-action="'+act+'" data-id="'+id+'">'+label+'</button>';
    return '<article class="record notes" data-record="'+id+'" data-visibility="'+(r.private?'private':'shared')+'" tabindex="-1"><small>'+e(r.record_date)+'</small> '+details(r)+attribution(r)
     +'<div class="actions">'+(['event','activity','wish'].includes(kind)?btn('toggle',r.data.done?'重新打开':kind==='event'?'标记已解决':'标记完成'):'')
-    +(kind==='event'?btn('edit','编辑／记录跟进'):btn('edit','编辑'))+(kind==='photo'?btn('photo','查看照片'):'')
+    +(r.private&&owner?btn('share','分享给对方'):'')+(kind==='event'?btn('edit','编辑／记录跟进'):btn('edit','编辑'))+(kind==='photo'?btn('photo','查看照片'):'')
     +((kind!=='photo'||owner)?btn('delete','删除','del'):'')+'</div>'
     +(kind==='photo'?'<div class="gallery" data-image="'+id+'"></div>':'')+'</article>';
  }).join('');
@@ -248,13 +253,38 @@ function report(){
 function backup(){
  return section('历史备份与迁移','<p>备份包含当前账号可见的全部年份；自己的私密惊喜也会写入备份，请勿上传到公开仓库或转发。</p><p>两人请分别保管各自备份。旧版请使用「导出全部记录 JSON」。导入只补缺项，不覆盖云端原记录；旧版日常小惊喜默认仅导入账号可见。照片可选纳入备份。</p><div class="actions"><button data-export>导出数据</button><button class="quiet" data-export="full">导出数据和照片</button></div><form data-form="import"><label>选择 JSON 备份<input type="file" name="backup" required accept=".json,application/json"></label><button>预检并导入</button></form>','no-print');
 }
+const preferenceNames={
+ plan_changes:['计划、约会与出游变更',true],care:['沟通与关怀',true],date_changes:['生日与纪念日变更',true],
+ fund:['幸福基金',false],checkin:['陪伴打卡',false],album:['幸福相册',false],wishes:['心愿清单',false],surprise:['我自己的私密惊喜',true],
+ plan_3d:['计划提前 3 天',true],plan_1d:['计划提前 1 天',true],plan_today:['计划当天',true],plan_1h:['计划提前 1 小时（需填写时间）',true],
+ date_7d:['纪念日提前 7 天',true],date_3d:['纪念日提前 3 天',true],date_1d:['纪念日提前 1 天',true],date_today:['纪念日当天',true]
+};
+const noticeCategory={plans:'计划',care:'沟通与关怀',dates:'生日与纪念日',fund:'幸福基金',checkin:'陪伴打卡',album:'相册',wishes:'心愿',surprise:'你的私密惊喜'};
+const noticeVerb={created:'新增了',edited:'更新了',removed:'移除了',completed:'完成了',rescheduled:'改期了：',followed:'补充了跟进：',checked:'更新了',shared:'分享了'};
+function noticeTitle(n){
+ if(n.verb==='due')return n.milestone==='care_today'?'今天有待跟进事项':(n.category==='surprise'?'仅自己可见 · ':'')+(preferenceNames[n.milestone]?.[0]||'事项到期');
+ const who=actors.get(n.actor_id)||'另一位家庭成员';
+ if(n.category==='album'&&n.verb==='created')return who+'上传了 '+n.items+' 张照片';
+ if(n.verb==='completed'&&n.category==='care')return who+'标记了一条沟通记录为已解决';
+ return who+noticeVerb[n.verb]+(noticeCategory[n.category]||'记录');
+}
+const noticeView={plans:'activity',care:'care',dates:'anniversary',fund:'expense',checkin:'plan',album:'photo',wishes:'wish',surprise:'surprise'};
+function messageInbox(){
+ if(!noticeOK)return section('站内消息','<p class="muted">暂时无法加载消息。下方待办仍可查看。</p>');
+ const list=notices.map(n=>{
+   const target=rendered.get(n.entry_id);
+   const dt=new Date(n.created_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+   return '<li class="reminder-item"><div><div class="reminder-meta">'+e(dt)+(n.read_at?'':' <span class="tag">未读</span>')+'</div><strong>'+e(noticeTitle(n))+'</strong></div><button class="quiet" type="button" data-notice="'+e(n.id)+'">'+(target||n.category==='album'?'查看':n.read_at?'打开模块':'标为已读')+'</button></li>';
+ }).join('');
+ return section('站内消息',(noticeUnread?'<p>'+e(noticeUnread)+' 条未读 <button type="button" class="quiet" data-notice-all>全部标为已读</button></p>':'')+(list?'<ul class="list reminder-list">'+list+'</ul><p class="muted">显示最新 50 条消息。</p>':'<p class="muted">还没有新消息。</p>'));
+}
 function reminders(){
  const items=reminderItems(rows);
  const list=items.map(({row,day,label,overdue})=>{
    const d=row.data||{}, title=row.kind==='event'?'有一件沟通记录待跟进':d.title||d.plan||label;
    return '<li class="reminder-item"><div><div class="reminder-meta">'+e(day)+' · '+e(label)+(overdue?' <span class="tag overdue">已到期</span>':'')+(row.private?' <span class="tag">仅自己可见</span>':'')+'</div><strong>'+e(title)+'</strong></div><button type="button" class="quiet" data-jump="'+e(row.id)+'">查看</button></li>';
  }).join('');
- return section('提醒中心','<p class="muted">查看未来 7 天的活动和纪念日，以及到期未完成的沟通跟进。</p>'+(list?'<ul class="list reminder-list">'+list+'</ul>':'<p>接下来 7 天没有需要处理的提醒。</p>'));
+ return messageInbox()+section('近期与待办','<p class="muted">查看未来 7 天的活动和纪念日，以及到期未完成的沟通跟进。</p>'+(list?'<ul class="list reminder-list">'+list+'</ul>':'<p>接下来 7 天没有需要处理的提醒。</p>'));
 }
 function rootView(){
  if(['annual','plan','activity','surprise'].includes(view))return 'plan';
@@ -271,7 +301,7 @@ function render(){
  $('profile-panel').hidden=view!=='data';
  const startPush=view==='data'&&$('push-panel').hidden;
  $('push-panel').hidden=view!=='data';
- if(startPush)void refreshPush();
+ if(startPush){void refreshPush();void refreshPreferences();}
  if(view!=='data'){$('account-panel').hidden=true;$('change-password').reset();}
  rendered=new Map(rows.map(x=>[x.id,x]));
  const item=features.find(([id])=>id===view);
@@ -343,6 +373,7 @@ async function saveForm(form,f){
    if(['record_date','amount','private','photo'].includes(name))continue;
    const v=txt(f,name);
    if(required&&!v)throw new Error(label+'不能为空。');
+   if(type==='time'&&v&&!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v))throw new Error('开始时间格式不正确。');
    if(type==='date'&&v&&!isDate(v))throw new Error(label+'格式不正确。');
    d[name]=v;
  }
@@ -417,11 +448,21 @@ $('content').addEventListener('click',event=>{
  const b=event.target.closest('button');
  if(!b||busy)return;
  if(b.hasAttribute('data-cancel')){if(leave())render();return;}
+ if(b.hasAttribute('data-notice-all')){
+   void work(()=>api.markNotices(notices.map(n=>n.created_at).sort().at(-1)),'已标记为已读。');return;
+ }
+ if(b.dataset.notice){
+   const n=notices.find(x=>x.id===b.dataset.notice);
+   if(!n||!leave())return;
+   if(!n.read_at)void api.markNotice(n.id).then(()=>sync({quiet:true})).catch(()=>status('无法标记已读，请重试。',true));
+   if(n.entry_id&&rendered.has(n.entry_id))b.dataset.jump=n.entry_id;
+   else{if(n.verb!=='removed'){go(noticeView[n.category]||'reminders');}return;}
+ }
  if(b.dataset.jump){
    const row=rendered.get(b.dataset.jump);
    if(row&&leave()){
-     if(row.kind!=='anniversary')year=row.plan_year;
-     view=row.kind==='activity'&&row.private?'surprise':({event:'care',activity:'activity',anniversary:'anniversary'})[row.kind];quickKind='';render();
+     if(row.kind!=='anniversary')year=row.plan_year;if(row.plan_month)month=row.plan_month;
+     view=row.kind==='activity'&&row.private?'surprise':({event:'care',activity:'activity',anniversary:'anniversary',expense:'expense',wish:'wish',photo:'photo',year:'annual',month:'plan'})[row.kind];quickKind='';render();
      const card=[...$('content').querySelectorAll('[data-record]')].find(el=>el.dataset.record===row.id);
      card?.scrollIntoView({block:'center',behavior:motion()});card?.focus({preventScroll:true});
    }
@@ -440,6 +481,10 @@ $('content').addEventListener('click',event=>{
  if(b.dataset.action==='edit'){if(leave()){editSnapshot=row;render();$('content').querySelector('form[data-form="'+row.kind+'"]')?.scrollIntoView({behavior:motion()});}return;}
  if(b.dataset.action==='photo'){void work(()=>showPhoto(row),'照片已加载。',{refresh:false});return;}
  if(dirty||editSnapshot){status('请先保存或取消当前编辑。',true);return;}
+ if(b.dataset.action==='share'&&row.private&&row.author_id===api.getUser()?.id){
+   if(confirm('分享后，对方可以查看这条惊喜的详情，并会收到站内消息。确定分享？'))void work(async()=>put(await api.edit(row,{private:false})),'已分享给对方。');
+   return;
+ }
  if(b.dataset.action==='toggle')void work(async()=>put(await api.edit(row,{data:{...row.data,done:!row.data.done}})),'已更新记录。');
  if(b.dataset.action==='delete'&&confirm('确定删除这条记录？此操作不能撤销。')){
    void work(async()=>{
@@ -528,6 +573,31 @@ $('initial-password').addEventListener('submit',async event=>{
  }catch(err){status(err.message,true);}finally{f.reset();b.disabled=false;}
 });
 const panel=$('push-panel'),pushStatus=$('push-status');
+const preferencesForm=$('notification-preferences');
+function prefsFields(entries,values){
+ return entries.map(([name,[label,fallback]])=>input(name,label,'checkbox',values[name]??fallback)).join('');
+}
+async function refreshPreferences(){
+ const stamp=epoch;
+ preferencesForm.hidden=true;
+ try{
+   const values=await api.noticePreferences();
+   if(stamp!==epoch)return;
+   const entries=Object.entries(preferenceNames);
+   $('notification-categories').innerHTML=prefsFields(entries.slice(0,8),values);
+   $('notification-milestones').innerHTML=prefsFields(entries.slice(8),values);
+   preferencesForm.hidden=false;
+ }catch{}
+}
+preferencesForm.addEventListener('submit',async event=>{
+ event.preventDefault();
+ const stamp=epoch,data=new FormData(preferencesForm),btn=preferencesForm.querySelector('button');
+ btn.disabled=true;
+ try{await api.saveNoticePreferences(Object.fromEntries(Object.keys(preferenceNames).map(k=>[k,data.has(k)])));
+  if(stamp===epoch)status('已保存这个账号的手机推送偏好。');
+ }catch(err){if(stamp===epoch)status(err.message,true);}
+ finally{btn.disabled=false;}
+});
 let pushRegistration=null,pushKey=null,pushBusy=false;
 function decodePushKey(key){
  if(typeof key!=='string'||!/^[A-Za-z0-9_-]{87}$/.test(key))throw new Error('推送配置未就绪。');

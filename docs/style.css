@@ -217,3 +217,6 @@ body[data-panel=surprise] #content>.surface:first-child{background:#FFF6E2}
  body{background:#fff}.brand button,.bottom-nav,.app-toolbar,.feature-directory,.feature-heading,.panel-status,.quick-actions,.no-print,button,form,footer,body[data-panel=report] #home-overview{display:none!important}
  .surface,.fund-card,.welcome-card{break-inside:avoid;background:#fff!important;box-shadow:none}
 }
+#notification-preferences fieldset{min-inline-size:0;margin:1rem 0;padding:.75rem;border:1px solid var(--border,#ece8f3);border-radius:16px}
+#notification-preferences legend{padding-inline:.35rem;font-weight:700}
+#notification-preferences .checks{margin:0}

@@ -158,3 +158,27 @@ export async function changePassword(oldPassword,password){
 export function pushAction(action,data={}){
   return authReq('/functions/v1/family-push',{method:'POST',body:{action,...data}});
 }
+
+export async function noticeInbox(){
+ const current='id,actor_id,entry_id,category,verb,milestone,items,created_at,read_at';
+ const get=opts=>authReq(table('happiness_notices',opts));
+ const [items,total]=await Promise.all([
+  get({select:current,order:'created_at.desc,id.desc',limit:50}),
+  authReq('/rest/v1/rpc/happiness_notice_unread',{method:'POST',body:{}}),
+ ]);
+ return {items,unread:Number(total)||0};
+}
+const markRead = params =>authReq(table('happiness_notices',{read_at:'is.null',...params}),{
+ method:'PATCH',body:{read_at:new Date().toISOString()},headers:{Prefer:'return=minimal'}
+});
+export function markNotice(id){return markRead({id:'eq.'+id});}
+export function markNotices(cutoff){return cutoff?markRead({created_at:'lte.'+cutoff}):null;}
+export async function noticePreferences(){
+ const rows=await authReq(table('happiness_notice_preferences',{select:'*',limit:1}));
+ return rows[0]||{};
+}
+export function saveNoticePreferences(settings){
+ return authReq(table('happiness_notice_preferences',{on_conflict:'user_id'}),{
+  method:'POST',body:{...settings,user_id:getUser().id},headers:{Prefer:'resolution=merge-duplicates,return=minimal'}
+ });
+}

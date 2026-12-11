@@ -1,5 +1,5 @@
-const CACHE='happiness-public-shell-v4r1';
-const assets=['./','./index.html','./style.css?v=20261211-ui4','./app.js?v=20261211-ui4','./api.js','./model.js','./config.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
+const CACHE='happiness-public-shell-v5notices1';
+const assets=['./','./index.html','./style.css?v=20261211-notices5','./app.js?v=20261211-notices5','./api.js?v=20261211-notices5','./model.js','./config.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
 const allowed=new Set(assets.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(assets))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('happiness-public-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
@@ -10,8 +10,10 @@ self.addEventListener('fetch',e=>{
 
 // Never display sender-supplied payload or private household details.
 self.addEventListener('push',event=>{
+  let tag='family-plan-reminder';
+  try{const id=event.data?.json()?.id;if(typeof id==='string'&&/^[a-f0-9]{32}$/.test(id))tag+='-'+id;}catch{}
   event.waitUntil(self.registration.showNotification('我们的幸福计划',{
-    body:'你有一条新提醒',tag:'family-plan-reminder',icon:'./icon-192.png'
+    body:'你有一条新提醒',tag,icon:'./icon-192.png'
   }));
 });
 self.addEventListener('notificationclick',event=>{
