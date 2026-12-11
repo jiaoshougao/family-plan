@@ -16,7 +16,7 @@ const levels=[
 ];
 const types={activity:['日常小惊喜','夫妻约会','周末出游','短途旅行','节日纪念日','独立休息时间'],expense:['旅行','约会及出游','小惊喜','节日纪念日','临时关怀'],anniversary:['生日','结婚纪念日','其他纪念日']};
 const conf={
- event:{title:'委屈与沟通',heading:'新增沟通记录',fields:[['record_date','发生日期','date',1],['level','情况','select',1,levels.map(x=>x[0])],['follow','跟进日期','date'],['issue','发生什么／对方的感受','textarea',1],['solution','具体解决措施','textarea',1],['care','陪伴安排（可选）','textarea'],['result','沟通结果与后续跟进','textarea']]},
+ event:{title:'委屈与沟通',heading:'新增沟通记录',fields:[['title','简短标题（可选）','text'],['record_date','发生日期','date',1],['level','情况','select',1,levels.map(x=>x[0])],['follow','跟进日期','date'],['issue','发生什么／对方的感受','textarea',1],['solution','具体解决措施','textarea',1],['care','陪伴安排（可选）','textarea'],['result','沟通结果与后续跟进','textarea']]},
  activity:{title:'约会、出游与惊喜',heading:'添加活动',fields:[['record_date','计划日期','date',1],['time','开始时间（北京时间，可选）','time'],['type','活动类型','select',1,types.activity],['amount','预计费用（元）','money',1],['plan','具体安排','textarea',1],['private','仅自己可见','checkbox']]},
  expense:{title:'幸福基金明细',heading:'登记支出',fields:[['record_date','消费日期','date',1],['type','支出类型','select',1,types.expense],['amount','实际金额（元）','money',1],['note','备注','textarea']]},
  wish:{title:'共同心愿',heading:'添加心愿',fields:[['title','心愿','text',1],['note','补充说明','textarea']]},
@@ -24,7 +24,7 @@ const conf={
  photo:{title:'幸福相册',heading:'添加照片',fields:[['record_date','拍摄日期','date',1],['title','照片说明','text',1],['photo','照片（最多 5 MB）','file',1]]}
 };
 let rows=[],family=null,actors=new Map(),quickKind='',remindersOpened=0,view='home',year=new Date().getFullYear(),month=new Date().getMonth()+1,epoch=0;
-let notices=[],noticeUnread=0,noticeOK=false,journalFilter='all',wishFilter='all',wishSheetId=null;
+let notices=[],noticeUnread=0,noticeOK=false,journalFilter='all',wishFilter='all',wishSheetId=null,careFilter='all',careSnapshot=null;
 let openCards=new Set();
 let activeInteraction=null,interactionInitial=null,interactionDirty=false,talkUpcoming=null,nextUpcomingRead=0;
 let readSequence=0, setupLink=null;
@@ -34,10 +34,10 @@ let busy=false,dirty=false,lastRead=0,editSnapshot=null,rendered=new Map(),urls=
 const familyRows=(y=year)=>rows.filter(r=>r.plan_year===y);
 const find=id=>rows.find(r=>r.id===id);
 const span=(x,name='span')=>'<'+name+'>'+e(x)+'</'+name+'>';
-function status(msg,bad=false){for(const id of ['status','feature-status']){$(id).textContent=msg;$(id).dataset.error=String(bad);}if($('wish-dialog').open){$('wish-feedback').textContent=msg;$('wish-feedback').dataset.error=String(bad);}}
+function status(msg,bad=false){for(const id of ['status','feature-status']){$(id).textContent=msg;$(id).dataset.error=String(bad);}for(const k of ['wish','care'])if($(k+'-dialog').open){$(k+'-feedback').textContent=msg;$(k+'-feedback').dataset.error=String(bad);}}
 function revoke(){for(const url of urls)URL.revokeObjectURL(url);urls.clear();}
 function clear(){
-  disposeInteraction();interactionInitial=null;talkUpcoming=null;nextUpcomingRead=0;openCards.clear();journalFilter='all';wishFilter='all';clearWishSheet();
+  disposeInteraction();interactionInitial=null;talkUpcoming=null;nextUpcomingRead=0;openCards.clear();journalFilter='all';wishFilter='all';careFilter='all';clearWishSheet();clearCareSheet();
   epoch++;family=null;rows=[];notices=[];noticeUnread=0;noticeOK=false;$('notification-preferences').hidden=true;actors.clear();quickKind='';remindersOpened=0;busy=false;dirty=false;editSnapshot=null;rendered.clear();lastRead=0;revoke();
   $('app').hidden=true;$('landing').hidden=false;$('login').hidden=!api.configured;$('content').replaceChildren();$('home-overview').replaceChildren();$('feature-area').hidden=true;$('unbound-logout').hidden=!api.getUser();$('profile').hidden=true;$('profile-label').textContent='';$('header-reminders').hidden=true;$('reminder-badge').hidden=true;$('profile-panel').hidden=true;$('push-panel').hidden=true;$('profile-name').textContent='家庭成员';
   setupLink=null;$('initial-password').hidden=true;$('initial-password').reset();$('initial-email').textContent='';
@@ -400,8 +400,99 @@ function wishClick(b){
  }
  return false;
 }
+const careArt='<svg class="care-art" viewBox="0 0 155 135" aria-hidden="true"><ellipse cx="93" cy="113" rx="46" ry="6" fill="#e49bb7" opacity=".25" stroke="none"/><g transform="rotate(9 101 65)"><path d="M68 54q0-12 12-12h46q12 0 12 12v23q0 12-12 12h-6l4 15-20-15H80q-12 0-12-12Z" fill="#dec7f8" stroke="#8d64a8"/><path d="M100 73c-16-8-7-18 0-12 6-7 15 2 0 12Z" fill="#f18db3" stroke="#ac527c"/></g><g transform="rotate(-9 67 49)"><path d="M28 34q0-12 12-12h52q12 0 12 12v23q0 12-12 12H62L38 85l5-16h-3q-12 0-12-12Z" fill="#ffc5d6" stroke="#ae5678"/><path d="M48 39h37m-37 10h26" stroke="#a95177" opacity=".75"/></g><path d="M116 17v15m-7-7h15M24 86v13m-6-6h12M139 104v13m-6-6h12" stroke="#a7608e"/></svg>';
+const careLabels={all:'全部',todo:'待跟进',done:'已解决'};
+const careTitle=r=>firstLine(r.data?.title)||firstLine(r.data?.issue)||'一条沟通记录';
+const careBtn=(key,id,label,cls='')=>'<button type="button" class="'+cls+'" data-care-'+key+'="'+e(id)+'">'+label+'</button>';
+const careStep=(label,value)=>'<div class="care-step"><strong>'+e(label)+'</strong><p>'+e(value||'还没记录')+'</p></div>';
 function care(){
- return section('三级关怀怎么做','<p class="note">先听对方真正需要什么，再解决问题。旅行和礼物不代替沟通，也不需要等到发生矛盾才安排陪伴。</p><div class="levels">'+levels.map(([a,b,c])=>'<div class="level"><h3>'+e(a)+'</h3><small>'+e(b)+'</small><p>'+e(c)+'</p></div>').join('')+'</div>')+recordSection('event');
+ const now=today(), records=familyRows().filter(r=>r.kind==='event'&&rowVisible(r));
+ const follow=r=>isDate(r.data?.follow)?r.data.follow:'';
+ const pending=records.filter(r=>!r.data?.done).sort((a,b)=>(follow(a)||'9999').localeCompare(follow(b)||'9999')||byDate(b,a));
+ const done=records.filter(r=>r.data?.done).sort((a,b)=>(Date.parse(b.updated_at)||0)-(Date.parse(a.updated_at)||0));
+ const filters=Object.entries(careLabels).map(([key,label])=>'<button type="button" data-care-filter="'+key+'" aria-pressed="'+(careFilter===key)+'">'+label+'</button>').join('');
+ const group=(name,caption,list,complete)=>{
+   const cards=list.map(r=>{
+     const who=actors.get(r.author_id)||'家庭成员', d=r.data||{},date=follow(r),same=date===now,late=date&&date<now;
+     const title=e(careTitle(r));
+     if(complete)return '<article class="care-card care-done" data-record="'+e(r.id)+'">'+careBtn('detail',r.id,'<span class="care-mark">'+glyph('check')+'</span><span class="care-copy"><strong>'+title+'</strong><small>'+e(who)+' 记录 · '+e(shortDate(r.record_date))+'</small></span><span class="care-tag">已解决</span>','care-done-button')+'</article>';
+     const stamp=date?'<strong>'+Number(date.slice(8,10))+'</strong><small>'+Number(date.slice(5,7))+' 月</small>':'<small>待定</small>';
+     const day=date?' aria-label="'+e('跟进日期：'+date)+'"':'';
+     return '<article class="care-card'+(same||late?' care-urgent':'')+'" data-record="'+e(r.id)+'"><div class="care-card-head"><span class="care-date"'+day+'>'+stamp+'</span><div class="care-copy"><h3>'+title+'</h3><small>'+e(who)+' 记录 · '+e(d.level||'未填写情况')+'</small></div><span class="care-tag">'+(same?'今天跟进':late?'已过跟进日':date?'待跟进':'未约日期')+'</span></div><p class="care-next"><b>下一步</b><span>'+e(d.solution||'还没记录下一步')+'</span></p><div class="care-row-actions">'+careBtn('detail',r.id,'看原记录')+careBtn('follow',r.id,'记录跟进 '+glyph('arrow'))+'</div></article>';
+   }).join('');
+   return '<section class="care-group'+(complete?' care-history':'')+'" aria-labelledby="'+(complete?'care-resolved':'care-pending')+'"><div class="care-band-head"><h3 id="'+(complete?'care-resolved':'care-pending')+'">'+name+'</h3><small>'+caption+'</small></div><div class="care-deck">'+(cards||'<p class="care-empty">'+(complete?'没有已解决的记录。':'目前没有待跟进的记录。')+'</p>')+'</div></section>';
+ };
+ return '<div class="care-page"><section class="care-hero" aria-labelledby="care-hero-title"><p class="care-kicker">'+e(year)+' · 给彼此一点时间</p><h2 id="care-hero-title">沟通与关怀</h2><p class="care-promise">先听彼此的感受，再一起定下一步。</p>'+careArt+'<div class="care-hero-actions"><button type="button" class="care-primary" data-care-new>'+glyph('plus')+'记一次沟通</button><button type="button" class="care-guide" data-care-guide>三级关怀指南</button></div></section><div class="care-filters" role="group" aria-label="筛选沟通记录">'+filters+'</div>'+(careFilter!=='done'?group('待跟进','按跟进日期排序',pending,false):'')+(careFilter!=='todo'?group('已经解决','留着以后回看',done,true):'')+'</div>';
+}
+function clearCareSheet(){
+ const sheet=$('care-dialog');
+ if(sheet.open)sheet.close();
+ $('care-dialog-main').replaceChildren();
+ $('care-dialog-title').textContent='';$('care-feedback').textContent='';
+ careSnapshot=null;
+}
+function closeCareSheet(){
+ if(busy||(dirty&&!confirm('放弃未保存的编辑？')))return;
+ dirty=false;editSnapshot=null;clearCareSheet();
+}
+function showCareSheet(title,markup,row=null){
+ careSnapshot=row;
+ $('care-dialog-title').textContent=title;$('care-dialog-main').innerHTML=markup;$('care-feedback').textContent='';
+ if(!$('care-dialog').open)$('care-dialog').showModal();
+ $('care-dialog-title').focus({preventScroll:true});
+}
+function careDetails(r){
+ const d=r.data;
+ showCareSheet(careTitle(r),'<p class="care-sheet-note">'+e(shortDate(r.record_date))+' · '+e(d.level)+(d.done?' · 已解决':' · 待跟进')+'</p>'+careStep('当时的感受',d.issue)+careStep('约好的下一步',d.solution)+(d.care?careStep('陪伴安排',d.care):'')+careStep('沟通结果',d.result)+'<p class="care-sheet-note">跟进日期：'+e(isDate(d.follow)?d.follow:'未约日期')+'</p>'+attribution(r)+'<div class="care-sheet-actions">'+careBtn('edit',r.id,'编辑记录')+(d.done?careBtn('reopen',r.id,'恢复待跟进'):careBtn('follow',r.id,'记录跟进','care-primary'))+careBtn('delete',r.id,'删除记录','care-danger')+'</div>',r);
+}
+function careForm(r=null){
+ editSnapshot=r;dirty=false;
+ const existing={record_date:defaultDate(),...r?.data};if(r)existing.record_date=r.record_date;
+ const fields=conf.event.fields.map(([n,l,t,q,o])=>input(n,l,t,existing[n],q,o));
+ showCareSheet(r?'编辑沟通记录':'记一次沟通','<form class="care-form" data-care-form="entry" data-form="event">'+fields[0]+'<div class="fields">'+fields[1]+fields[2]+'</div>'+fields[3]+fields[4]+fields[5]+fields[6]+fields[7]+'<button class="care-primary">保存沟通记录</button></form>',r);
+}
+function careFollow(r){
+ dirty=false;
+ showCareSheet('记录跟进','<p class="care-sheet-note">'+e(careTitle(r))+'</p><form class="care-form" data-care-form="follow">'+input('result','这次聊得怎么样？','textarea',r.data.result)+input('follow','下次跟进（可选）','date',r.data.follow)+'<div class="care-sheet-actions"><button value="pending">保存并继续跟进</button><button class="care-primary" value="resolved">标为已解决</button></div></form>',r);
+}
+function careFocus(id=null){
+ if(view!=='care')return;
+ const el=id?[...$('content').querySelectorAll('[data-care-detail]')].find(b=>b.dataset.careDetail===id):null;
+ (el||$('content').querySelector('[data-care-filter][aria-pressed=true]'))?.focus({preventScroll:true});
+}
+async function careMutation(row,mode){
+ const stamp=epoch;let ok=false;
+ await work(async()=>{
+   if(mode==='delete'){await api.remove(row);if(epoch===stamp)rows=rows.filter(r=>r.id!==row.id);}
+   else put(await api.edit(row,{data:{...row.data,done:false}}));
+   if(epoch!==stamp)return;
+   ok=true;clearCareSheet();
+ },mode==='delete'?'已删除沟通记录。':'已恢复为待跟进。');
+ if(ok)careFocus(row.id);
+}
+function careClick(b){
+ const d=b.dataset;
+ if(d.careFilter&&Object.hasOwn(careLabels,d.careFilter)){
+   careFilter=d.careFilter;$('content').innerHTML=care();careFocus();return true;
+ }
+ if(b.hasAttribute('data-care-new')){careForm();return true;}
+ if(b.hasAttribute('data-care-guide')){
+   showCareSheet('三级关怀指南','<p class="care-sheet-note">先听对方真正需要什么，再解决问题。旅行和礼物不代替沟通。关怀程度是行动参考，不给任何人打分。</p>'+levels.map(([label,when,body],i)=>careStep('0'+(i+1)+' · '+label+' · '+when,body)).join(''));
+   return true;
+ }
+ for(const mode of ['detail','edit','follow','reopen','delete','confirm']){
+   const id=b.getAttribute('data-care-'+mode);if(!id)continue;
+   const r=rendered.get(id);
+   if(!r||r.kind!=='event'||r.plan_year!==year||!rowVisible(r))return true;
+   if(mode==='detail')careDetails(r);
+   else if(mode==='edit')careForm(r);
+   else if(mode==='follow'&&!r.data.done)careFollow(r);
+   else if(mode==='reopen'&&r.data.done)void careMutation(r,'reopen');
+   else if(mode==='delete')showCareSheet('确定删除这条沟通记录？','<p class="care-sheet-note">家庭成员将无法再查看这条记录，且不能撤销。</p><div class="care-sheet-actions">'+careBtn('detail',id,'取消')+careBtn('confirm',id,'确认删除','care-danger')+'</div>',r);
+   else if(mode==='confirm'&&careSnapshot?.id===id)void careMutation(careSnapshot,'delete');
+   return true;
+ }
+ return false;
 }
 function report(){
  const s=metrics(rows,year,month), r=familyRows();
@@ -502,12 +593,13 @@ function render(){
  const panel=({annual,plan,care,journal,activity:()=>recordSection('activity'),surprise:()=>section('只属于自己的惊喜','<p>这个入口新建的惊喜只对你可见；另一位家庭成员不会看到它的内容或提醒。</p>')+recordSection('activity',{filter:r=>r.private&&r.author_id===api.getUser()?.id}),expense:()=>stats()+recordSection('expense'),wish:wishPage,anniversary:()=>recordSection('anniversary'),photo:()=>recordSection('photo'),reminders,report,backup})[view];
  $('content').innerHTML=panel?panel():'';
  if(wishSheetId&&!rendered.has(wishSheetId)&&!editSnapshot)clearWishSheet();
+ if(careSnapshot&&!rendered.has(careSnapshot.id)&&!editSnapshot&&!dirty)clearCareSheet();
  drawInteraction(view);
 
 }
 function leave(){
  if((dirty||editSnapshot||interactionDirty)&&!confirm('放弃未保存的编辑？'))return false;
- dirty=false;editSnapshot=null;interactionDirty=false;clearWishSheet();return true;
+ dirty=false;editSnapshot=null;interactionDirty=false;clearWishSheet();clearCareSheet();return true;
 }
 function go(to,{quick=false,initial=null}={}){
  if(busy||!leave())return;
@@ -641,6 +733,30 @@ async function showPhoto(row){
  const img=document.createElement('img'),url=URL.createObjectURL(new Blob([buffer],{type}));
  urls.add(url);img.alt=row.data.title||'家庭照片';img.src=url;place.replaceChildren(img);
 }
+const careDialog=$('care-dialog');
+$('care-close').innerHTML=glyph('close');
+$('care-close').addEventListener('click',closeCareSheet);
+careDialog.addEventListener('cancel',event=>{event.preventDefault();closeCareSheet();});
+careDialog.addEventListener('click',event=>{
+ const b=event.target.closest('button');if(b&&!busy&&view==='care')careClick(b);
+});
+careDialog.addEventListener('input',event=>{if(event.target.closest('form'))dirty=true;});
+careDialog.addEventListener('submit',async event=>{
+ event.preventDefault();if(busy||view!=='care')return;
+ const form=event.target,fields=new FormData(form),mode=form.dataset.careForm,row=careSnapshot;
+ const next=txt(fields,'follow'), resolved=event.submitter?.value==='resolved';
+ if(mode==='follow'&&(!row||row.data.done))return;
+ if(next&&!isDate(next)){status('跟进日期格式不正确。',true);return;}
+ const stamp=epoch;let ok=false;
+ await work(async()=>{
+   if(mode==='follow')put(await api.edit(row,{data:{...row.data,result:txt(fields,'result'),follow:next,done:resolved}}));
+   else await saveForm(form,fields);
+   if(epoch!==stamp)return;
+   if(!row&&careFilter==='done')careFilter='todo';
+   ok=true;clearCareSheet();
+ },mode==='entry'?'沟通记录已保存。':resolved?'已标为已解决。':'跟进已保存。');
+ if(ok)careFocus(row?.id);
+});
 const wishDialog=$('wish-dialog');
 $('wish-close').innerHTML=glyph('close');
 $('wish-close').addEventListener('click',closeWishSheet);
@@ -683,7 +799,13 @@ function jump(id){
  view=row.kind==='activity'&&row.private?'surprise':({event:'care',activity:'activity',anniversary:'anniversary',expense:'expense',wish:'wish',photo:'photo',year:'annual',month:'plan'})[row.kind];
  if(!view)return;
  if(view==='wish')wishFilter='all';
+ if(view==='care')careFilter='all';
  quickKind='';render();
+ if(view==='care'){
+   const trigger=[...$('content').querySelectorAll('[data-care-detail]')].find(b=>b.dataset.careDetail===id);
+   trigger?.scrollIntoView({block:'center',behavior:'auto'});trigger?.focus({preventScroll:true});
+   careDetails(row);return;
+ }
  if(view==='wish'){
    const trigger=[...$('content').querySelectorAll('[data-wish-more]')].find(b=>b.dataset.wishMore===id);
    trigger?.scrollIntoView({block:'center',behavior:'auto'});trigger?.focus({preventScroll:true});
@@ -703,6 +825,7 @@ $('content').addEventListener('click',event=>{
  const b=event.target.closest('button');
  if(!b||busy)return;
  if(view==='wish'&&wishClick(b))return;
+ if(view==='care'&&careClick(b))return;
  if(b.hasAttribute('data-cancel')){if(leave())render();return;}
  if(b.hasAttribute('data-notice-all')){
    void work(()=>api.markNotices(notices.map(n=>n.created_at).sort().at(-1)),'已标记为已读。');return;
