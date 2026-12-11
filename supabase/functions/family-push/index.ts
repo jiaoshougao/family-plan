@@ -1,0 +1,146 @@
+import webpush from 'npm:web-push@3.6.7';
+import {genericPayload,endpointUrl,subscription,pushOutcome,sameSecret,publicPoint,privateScalar} from './protocol.mjs';
+
+const settings = {
+  url:Deno.env.get('SUPABASE_URL'),
+  anon:Deno.env.get('SUPABASE_ANON_KEY'),
+  service:Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'),
+  origin:Deno.env.get('FAMILY_PUSH_ORIGIN'),
+  subject:Deno.env.get('FAMILY_PUSH_VAPID_SUBJECT'),
+  vapidPublic:Deno.env.get('FAMILY_PUSH_VAPID_PUBLIC'),
+  vapidPrivate:Deno.env.get('FAMILY_PUSH_VAPID_PRIVATE'),
+  cronSecret:Deno.env.get('FAMILY_PUSH_CRON_SECRET'),
+};
+type Job = {subscription_id:string; endpoint:string; p256dh:string; auth_secret:string; digest_day?:string; lease?:string};
+type Outcome = 'sent'|'expire'|'retry'|'failed';
+class ResponseError extends Error{
+  status:number;
+  constructor(status:number){super('Request rejected');this.status=status;}
+}
+function response(code:number, body:object, origin?:string){
+  return new Response(JSON.stringify(body),{status:code,headers:{
+    'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Vary':'Origin',
+    ...(origin?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'authorization, apikey, content-type',
+      'Access-Control-Allow-Methods':'POST, OPTIONS'}:{}),
+  }});
+}
+async function jsonBody(req:Request){
+  if(!req.headers.get('content-type')?.toLowerCase().startsWith('application/json'))throw new ResponseError(415);
+  if(!req.body||Number(req.headers.get('content-length'))>8192)throw new ResponseError(413);
+  const reader=req.body.getReader(), decoder=new TextDecoder();
+  let seen=0, payload='';
+  try {
+    while(true){
+      const {value,done}=await reader.read();if(done)break;
+      seen+=value.byteLength;
+      if(seen>8192){await reader.cancel();throw new ResponseError(413);}
+      payload+=decoder.decode(value,{stream:true});
+    }
+    payload+=decoder.decode();
+    const x=JSON.parse(payload);
+    if(!x||typeof x!=='object'||Array.isArray(x))throw new ResponseError(400);
+    return x;
+  } catch (e) { if(e instanceof ResponseError)throw e;throw new ResponseError(400); }
+  finally {reader.releaseLock();}
+}
+async function rpc(name:string, args:object={}){
+  const r=await fetch(settings.url+'/rest/v1/rpc/happiness_push_'+name,{
+    method:'POST',headers:{apikey:settings.service!,Authorization:'Bearer '+settings.service!,
+      'content-type':'application/json'},body:JSON.stringify(args),redirect:'error',signal:AbortSignal.timeout(8000),
+  });
+  if(!r.ok){await r.body?.cancel();throw new ResponseError(503);}
+  return r.json();
+}
+async function actorFor(req:Request){
+  const bearer=req.headers.get('authorization');
+  if(!bearer||bearer.length>3800||!/^Bearer [A-Za-z0-9_.-]+$/i.test(bearer))throw new ResponseError(401);
+  const headers={apikey:settings.anon!,Authorization:bearer};
+  const auth=await fetch(settings.url+'/auth/v1/user',{headers,redirect:'error',signal:AbortSignal.timeout(7000)});
+  if(!auth.ok){await auth.body?.cancel();throw new ResponseError(auth.status>=500?503:401);}
+  const user=await auth.json();
+  if(typeof user?.id!=='string'||user.is_anonymous)throw new ResponseError(401);
+  const membership=await fetch(settings.url+'/rest/v1/happiness_members?select=user_id&limit=1',{headers,redirect:'error',signal:AbortSignal.timeout(7000)});
+  if(!membership.ok){await membership.body?.cancel();throw new ResponseError(membership.status>=500?503:403);}
+  const members=await membership.json();
+  if(members?.[0]?.user_id!==user.id)throw new ResponseError(403);
+  return user.id as string;
+}
+async function send(row:Job):Promise<Outcome>{
+  // Check again even for DB rows; never follow HTTP redirects to another destination.
+  const sub=subscription({endpoint:row.endpoint,keys:{p256dh:row.p256dh,auth:row.auth_secret}});
+  if(!sub)return 'expire';
+  try{
+    const details=webpush.generateRequestDetails(sub,JSON.stringify(genericPayload),{
+      vapidDetails:{subject:settings.subject!,publicKey:settings.vapidPublic!,privateKey:settings.vapidPrivate!},
+      TTL:3600,urgency:'normal',topic:'family-plan-reminder',
+    });
+    if(endpointUrl(details.endpoint)!==sub.endpoint)return 'expire';
+    const headers=new Headers();
+    for(const [key,value] of Object.entries(details.headers)) {
+      if(key.toLowerCase()!=='content-length')headers.set(key,String(value));
+    }
+    const body=new Uint8Array(details.body);
+    const sent=await fetch(sub.endpoint,{method:'POST',headers,body,signal:AbortSignal.timeout(6000),redirect:'error'});
+    const state=pushOutcome(sent.status) as Outcome;
+    await sent.body?.cancel();return state;
+  }catch{return 'retry';}
+}
+Deno.serve(async (req:Request)=>{
+  const origin=req.headers.get('origin');
+  const allowed=origin&&origin===settings.origin?origin:undefined;
+  if(req.method==='OPTIONS')return response(allowed?200:403,{},allowed);
+  if(req.method!=='POST')return response(405,{error:'unsupported'},allowed);
+  if(origin&&!allowed)return response(403,{error:'forbidden'});
+  if(!settings.url||!settings.anon||!settings.service||!settings.origin||!settings.subject||
+     !publicPoint(settings.vapidPublic)||!privateScalar(settings.vapidPrivate)||
+     !settings.cronSecret||settings.cronSecret.length<32)
+    return response(503,{error:'not_configured'},allowed);
+  try{
+    const p=await jsonBody(req);
+    if(p.action==='dispatch'){
+      if(origin||!sameSecret(req.headers.get('x-family-cron-secret'),settings.cronSecret))throw new ResponseError(403);
+      const jobs:Job[]=await rpc('claim');
+      const stats={accepted:0,failed:0,retry:0,expired:0};
+      for(let i=0;i<jobs.length;i+=5){
+        await Promise.all(jobs.slice(i,i+5).map(async job=>{
+          const outcome=await send(job);
+          await rpc('finish',{sub_id:job.subscription_id,job_day:job.digest_day,job_lease:job.lease,outcome});
+          stats[outcome==='sent'?'accepted':outcome==='expire'?'expired':outcome]++;
+        }));
+      }
+      return response(200,{ok:true,...stats});
+    }
+    // Website may acquire a verified token only after login; anonymous or nonmembers cannot subscribe or test.
+    const actor=await actorFor(req);
+    if(p.action==='config')return response(200,{vapidPublicKey:settings.vapidPublic},allowed);
+    if(p.action==='subscribe'){
+      const sub=subscription(p.subscription);
+      if(!sub)throw new ResponseError(400);
+      const saved=await rpc('subscribe',{actor,sub_endpoint:sub.endpoint,sub_key:sub.keys.p256dh,sub_auth:sub.keys.auth});
+      if(!saved)throw new ResponseError(409);
+      return response(200,{ok:true},allowed);
+    }
+    const endpoint=endpointUrl(p.endpoint);
+    if(!endpoint)throw new ResponseError(400);
+    if(p.action==='unsubscribe'){
+      await rpc('unsubscribe',{actor,sub_endpoint:endpoint});
+      return response(200,{ok:true},allowed);
+    }
+    if(p.action==='test'){
+      const [row]:Job[]=await rpc('test',{actor,sub_endpoint:endpoint});
+      if(!row)throw new ResponseError(429);
+      const result=await send(row);
+      if(result==='expire'){
+        await rpc('expire',{actor,sub_id:row.subscription_id});
+        throw new ResponseError(410);
+      }
+      if(result!=='sent')throw new ResponseError(502);
+      return response(200,{ok:true},allowed);
+    }
+    throw new ResponseError(400);
+  }catch(err){
+    // Do not log bodies, tokens, destination URLs, push provider errors, or family data.
+    const code=err instanceof ResponseError?err.status:503;
+    return response(code,{error:code===429?'not_subscribed_or_wait':code===410?'subscription_expired':'push_unavailable'},allowed);
+  }
+});
