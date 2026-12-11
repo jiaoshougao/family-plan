@@ -60,3 +60,9 @@ node --input-type=module -e '
 - Supabase：[函数认证](https://supabase.com/docs/guides/functions/auth)、[计划任务](https://supabase.com/docs/guides/functions/schedule-functions)、[环境变量](https://supabase.com/docs/guides/functions/secrets)
 - Web Push SDK：[web-push](https://github.com/web-push-libs/web-push)
 - iOS/iPadOS：[WebKit 官方 Web Push 说明](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
+## 通知升级（004）
+
+按顺序应用 `004_family_notices.sql`、重部署同一个 `family-push` 函数、应用 `notice-cron.sql`，最后部署 Pages。保留所有已有订阅、账号、业务记录及密钥；此升级无需重新订阅。Edge 在新 RPC 尚未安装时兼容旧摘要。不要运行旧 cron 模板覆盖新版调度。
+
+新调度每 5 分钟执行一次，没有每日推送上限。仅接收方可查看站内收件箱与更新已读，手机按账号偏好和设备主动订阅发送。每个事项的每个节点独立去重；相册在同一自然分钟内合并新上传。提醒中心显示最近 50 条，系统消息保留 90 天。日期节点用北京时间 09:00；有开始时间的计划还可提前一小时，早于 09:00 的当天提醒在开始时触发。取消、完成或改期会取消已经排队的旧提醒。私人惊喜只会进入作者的队列，改为私密时会移除对方还能访问的该事项站内历史。手机锁屏仍只显示通用文字。
