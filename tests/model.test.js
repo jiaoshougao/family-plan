@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {toCents,metrics,legacyRows,backupRows,isDate,nextAnniversary,photoTypeFromBytes} from '../docs/model.js';
+import {toCents,metrics,legacyRows,backupRows,isDate,nextAnniversary,reminderItems,photoTypeFromBytes} from '../docs/model.js';
 import {validatedConfig,readAuthLink} from '../docs/api.js';
 const month=Array.from({length:12},(_,i)=>({text:'保留主题 '+i,budget:1000+i,done:!i}));
 const old={version:1,years:{2027:{budget:20000,annual:month,months:{1:{checks:[true],reflection:'月末回顾'}},events:[{id:'x',date:'2027-01-01',level:'明显委屈',issue:'事情',solution:'解决',result:'下次跟进'}],joy:[{id:'x',date:'2027-12-09',type:'日常小惊喜',estimate:'15.55',plan:'保留安排'}],money:[{id:'x',date:'2027-01-03',type:'旅行',amount:'0.1',note:'甲'},{id:'y',date:'2027-01-04',type:'旅行',amount:'0.2',note:'乙'}]}}};
@@ -57,4 +57,18 @@ test('anniversaries recur from any original year and handle leap days',()=>{
  assert.equal(nextAnniversary('2020-02-29','2027-02-01'),'2027-02-28');
  assert.equal(nextAnniversary('2020-02-29','2027-03-01'),'2028-02-29');
  assert.equal(nextAnniversary('2019-06-15','2027-06-15'),'2027-06-15');
+});
+
+test('reminders include overdue followup, +7 edge, upcoming recurrence and skip old/completed activity',()=>{
+ const rows=[
+   {id:'own',kind:'activity',private:true,record_date:'2027-02-08',data:{done:false,type:'惊喜'}},
+   {id:'late',kind:'event',data:{done:false,follow:'2026-12-20'}},
+   {id:'done',kind:'event',data:{done:true,follow:'2026-12-20'}},
+   {id:'edge',kind:'anniversary',data:{date:'2024-02-08'}},
+   {id:'past',kind:'activity',record_date:'2027-01-31',data:{}},
+   {id:'future',kind:'activity',record_date:'2027-02-09',data:{}}
+ ];
+ const result=reminderItems(rows,'2027-02-01');
+ assert.deepEqual(result.map(r=>r.row.id),['late','edge','own']);
+ assert.equal(result[0].overdue,true);
 });

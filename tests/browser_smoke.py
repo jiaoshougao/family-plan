@@ -36,6 +36,7 @@ def mock(route):
   if rq.method=='PUT':assert len(rq.post_data_json['password'])>=12
   return reply({'id':who,'email':('a' if who==USER_A else 'b')+'@example.test'})
  if path=='/auth/v1/logout':return route.fulfill(status=204,headers=cors)
+ if path.endswith('happiness_actor_labels'):return reply([{'user_id':USER_A,'nickname':'合成甲'},{'user_id':USER_B,'nickname':'合成乙'}])
  if path.endswith('happiness_members'):return reply([{'family_id':FAMILY,'user_id':who,'slot':1 if who==USER_A else 2}])
  if path.endswith('happiness_families'):return reply([{'id':FAMILY,'label':'测试小家'}])
  if path.endswith('happiness_entries'):
@@ -44,13 +45,13 @@ def mock(route):
    return reply([v for k,v in sorted(store.items()) if k>after and can(v)])
   if rq.method=='POST':
    row=rq.post_data_json
-   row=dict({'plan_month':None,'record_date':None,'private':False,'amount_cents':0,'author_id':who,'rev':1},**row)
+   row=dict({'plan_month':None,'record_date':None,'private':False,'amount_cents':0,'author_id':who,'last_editor_id':who,'origin':'manual','rev':1},**row)
    if row['id'] in store:return reply({'code':'23505'},409)
    store[row['id']]=row
    return reply([row],201)
   row=store.get(q['id'][3:])
   if not row or not can(row) or row['rev']!=int(q['rev'][3:]):return reply([])
-  if rq.method=='PATCH':row.update(rq.post_data_json);row['rev']+=1;return reply([row])
+  if rq.method=='PATCH':row.update(rq.post_data_json);row['rev']+=1;row['last_editor_id']=who;return reply([row])
   if rq.method=='DELETE':return reply([store.pop(row['id'])])
  if path.startswith('/storage/v1/object'):
   prefix=path.split('happiness-family-photos',1)[1].lstrip('/')
@@ -89,7 +90,11 @@ def main():
    page.get_by_label('密码',exact=True).fill('synthetic-example')
    page.get_by_role('button',name='登录小家').click()
    expect(page.get_by_text('测试小家')).to_be_visible()
-   expect(page.get_by_text('年度基金',exact=True)).to_be_visible()
+   expect(page.get_by_text('年度剩余预算',exact=True)).to_be_visible()
+   expected='合成甲' if who=='a' else '合成乙'
+   expect(page.locator('#profile')).to_have_text(expected)
+   assert page.locator('.bottom-nav button').all_inner_texts()==['首页','计划','记录','我的']
+   if who=='b':assert page.locator('.bottom-nav').evaluate('(n)=>getComputedStyle(n).position')=='fixed'
    expect(page.locator('#status')).to_have_text('已同步。')
    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
   a,b=pages
@@ -105,8 +110,11 @@ def main():
   page.get_by_role('button',name='设置密码',exact=True).click()
   expect(page.get_by_label('邮箱')).to_be_visible()
   onboarding.close()
-  def nav(page,label):page.get_by_role('button',name=label,exact=True).click()
-  nav(a,'幸福基金')
+  def nav(page,label):
+   groups={'幸福基金':'记录','沟通与关怀':'记录','心愿与纪念':'记录','提醒中心':'记录','年度与打卡':'计划','出游与惊喜':'计划'}
+   if label in groups:page.locator('.bottom-nav').get_by_role('button',name=groups[label],exact=True).click()
+   (page.locator('#subnav') if label in groups else page).get_by_role('button',name=label,exact=True).click()
+  nav(a,'记一笔支出')
   a.get_by_label('实际金额（元）').fill('128.10')
   a.get_by_label('备注').fill('测试差旅支出')
   a.get_by_role('button',name='保存',exact=True).click()
@@ -120,13 +128,23 @@ def main():
   expect(b.get_by_text('¥19,871.7',exact=True)).to_be_visible()
   nav(a,'同步')
   expect(a.get_by_text('¥19,871.7',exact=True)).to_be_visible()
-  nav(a,'出游与惊喜')
+  expect(a.get_by_text('创建：合成甲',exact=True)).to_be_visible()
+  expect(a.get_by_text('最近编辑：合成乙',exact=True)).to_be_visible()
+  nav(a,'首页')
+  nav(a,'安排约会')
+  expect(a.get_by_label('活动类型')).to_have_value('夫妻约会')
   a.get_by_label('具体安排').fill('仅本人可见的合成惊喜')
   a.get_by_label('仅自己可见',exact=True).check()
   nav(a,'保存')
   expect(a.get_by_text('仅本人可见的合成惊喜',exact=True)).to_be_visible()
   nav(b,'出游与惊喜');nav(b,'同步')
   expect(b.locator('#status')).to_have_text('已同步。')
+  expect(b.get_by_text('仅本人可见的合成惊喜',exact=True)).to_have_count(0)
+  nav(a,'提醒中心')
+  expect(a.get_by_text('仅本人可见的合成惊喜',exact=True)).to_be_visible()
+  nav(a,'查看')
+  expect(a.locator('article:focus').get_by_text('仅本人可见的合成惊喜',exact=True)).to_be_visible()
+  nav(b,'提醒中心')
   expect(b.get_by_text('仅本人可见的合成惊喜',exact=True)).to_have_count(0)
   nav(a,'心愿与纪念')
   a.get_by_label('照片说明').fill('合成图标测试')
@@ -135,7 +153,7 @@ def main():
   expect(a.get_by_text('合成图标测试',exact=True)).to_be_visible()
   nav(a,'查看照片')
   expect(a.get_by_role('img',name='合成图标测试')).to_be_visible()
-  nav(a,'报告与备份')
+  nav(a,'我的')
   with a.expect_download() as dl:nav(a,'导出数据和照片')
   artifact=json.loads(Path(dl.value.path()).read_text())
   assert any(r.get('photo','').startswith('data:image/png;base64,') for r in artifact['entries'])
@@ -146,6 +164,9 @@ def main():
   nav(a,'预检并导入')
   expect(a.locator('#status')).to_contain_text('新增 13 条')
   expect(a.get_by_text('¥23,456',exact=True)).to_be_visible()
+  nav(a,'年度与打卡')
+  expect(a.get_by_text('旧版导入',exact=True)).to_have_count(2)
+  nav(a,'我的')
   a.locator('input[name=backup]').set_input_files({'name':'synthetic-legacy.json','mimeType':'application/json','buffer':json.dumps(old).encode()})
   nav(a,'预检并导入')
   expect(a.locator('#status')).to_contain_text('新增 0 条，跳过 13 条')
@@ -153,7 +174,7 @@ def main():
   expect(a.get_by_text('测试差旅支出')).to_have_count(0)
   nav(b,'幸福基金');nav(b,'同步')
   expect(b.get_by_text('测试差旅支出')).to_have_count(0)
-  nav(b,'改密码')
+  nav(b,'我的');nav(b,'改密码')
   b.get_by_label('当前密码').fill('old-password')
   b.locator('#change-password input[name=password]').fill('a-synthetic-password')
   b.locator('#change-password input[name=confirm]').fill('a-synthetic-password')
@@ -162,7 +183,7 @@ def main():
   expect(b.get_by_label('邮箱')).to_be_visible()
   expect(b.get_by_text('测试小家')).to_have_count(0)
   assert not errors,errors
-  print('Chromium smoke passed: responsive mobile sizing, worker registration, login/logout, CRUD, sync, private visibility fixture, photo upload/download, export.')
+  print('Chromium smoke passed: mobile fixed nav, quick actions, nickname, authored records, reminders, legacy marker/import retry, worker registration, account security, CRUD/sync, privacy fixture, photo and backup.')
   browser.close()
  server.shutdown()
 
