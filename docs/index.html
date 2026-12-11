@@ -29,6 +29,11 @@
     </nav>
     <section id="profile-panel" class="surface profile-panel" hidden><div><small>当前登录</small><h2 id="profile-name">家庭成员</h2></div><div class="actions"><button type="button" id="account" class="quiet">改密码</button><button type="button" id="logout" class="quiet">退出</button></div></section>
     <div id="subnav"></div>
+    <section id="push-panel" class="surface no-print" hidden>
+      <h2>手机推送</h2><p id="push-status" role="status">站内提醒始终可用。</p>
+      <small>通知只会提示有提醒，不显示约会、惊喜或沟通内容。主动退出此设备会关闭订阅；仅关闭网页或应用不会。</small>
+      <div class="actions"><button id="push-enable" type="button" hidden>开启此设备推送</button><button id="push-test" type="button" class="quiet" hidden>测试推送</button><button id="push-disable" type="button" class="quiet" hidden>关闭此设备推送</button></div>
+    </section>
     <section id="account-panel" class="surface no-print" hidden><h2>修改密码</h2><p>设置成功后请用新密码重新登录。请不要把密码告诉任何人。</p>
       <form id="change-password"><div class="fields"><label>当前密码<input name="oldPassword" type="password" autocomplete="current-password" required></label><label>新密码<input name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label><label>再次输入新密码<input name="confirm" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label></div><button>保存新密码</button></form></section>
     <div id="content"></div>

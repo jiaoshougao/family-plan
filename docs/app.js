@@ -1,6 +1,7 @@
 import * as api from './api.js';
 import {tasks, themes, kinds, yearId, monthId, yearDefault, monthDefault, toCents, metrics, fmt, today, pad, isDate, nextAnniversary, isLegacy, reminderItems, backupRows, photoTypeFromBytes,photoTypes} from './model.js';
 const $=id=>document.getElementById(id);
+const reminderLaunch=new URLSearchParams(location.search).get('view')==='reminders';
 const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const levels=[
  ['日常不愉快','当天','先倾听，分担家务，明确要解决的问题。对方愿意的话，准备 0–100 元小惊喜。'],
@@ -28,7 +29,7 @@ function status(msg,bad=false){$('status').textContent=msg;$('status').dataset.e
 function revoke(){for(const url of urls)URL.revokeObjectURL(url);urls.clear();}
 function clear(){
   epoch++;family=null;rows=[];actors.clear();quickKind='';busy=false;dirty=false;editSnapshot=null;rendered.clear();lastRead=0;revoke();
-  $('app').hidden=true;$('landing').hidden=false;$('login').hidden=!api.configured;$('content').replaceChildren();$('unbound-logout').hidden=!api.getUser();$('profile').hidden=true;$('profile').textContent='';$('profile-panel').hidden=true;$('profile-name').textContent='家庭成员';
+  $('app').hidden=true;$('landing').hidden=false;$('login').hidden=!api.configured;$('content').replaceChildren();$('unbound-logout').hidden=!api.getUser();$('profile').hidden=true;$('profile').textContent='';$('profile-panel').hidden=true;$('push-panel').hidden=true;$('profile-name').textContent='家庭成员';
   setupLink=null;$('initial-password').hidden=true;$('initial-password').reset();$('initial-email').textContent='';
   $('account-panel').hidden=true;$('change-password').reset();
   $('login').reset();$('family').textContent='';$('sync').textContent='';view='home';
@@ -56,7 +57,7 @@ async function enter(){
   if(stamp!==epoch)return;
   actors=new Map(names.map(r=>[r.user_id,r.nickname]));
   const nickname=actors.get(api.getUser()?.id)||'家庭成员';
-  family=f;$('profile-name').textContent=nickname;$('profile').textContent=nickname;
+  family=f;if(reminderLaunch)view='reminders';$('profile-name').textContent=nickname;$('profile').textContent=nickname;
   $('profile').setAttribute('aria-label','当前登录：'+nickname+'，打开我的');$('profile').hidden=false;
   $('family').textContent=f.label;$('landing').hidden=true;$('app').hidden=false;
   render();await sync({force:true});
@@ -84,6 +85,7 @@ function home(){
   const recent=next.map(x=>'<li class="upcoming-item"><time datetime="'+e(x.when)+'">'+e(x.when.slice(5).replace('-','月'))+'日</time><div><strong>'+e(x.data.title||x.data.plan)+'</strong><small>'+e(x.private?'仅自己可见':x.data.type||'')+'</small>'+attribution(x)+'</div></li>').join('');
   return '<section class="fund-card" aria-labelledby="fund-title"><div><p class="overline">OUR HAPPINESS FUND</p><h1 id="fund-title">年度剩余预算</h1><strong class="balance">'+fmt(b.left)+'</strong></div><div class="fund-breakdown"><span>年度预算 <strong>'+fmt(b.budget)+'</strong></span><span>已支出 <strong>'+fmt(b.spent)+'</strong></span></div>'+attribution(y)+'</section>'
     +'<div class="quick-actions" aria-label="快速操作"><button type="button" data-quick="expense"><span aria-hidden="true">＋</span>记一笔支出</button><button type="button" data-quick="activity"><span aria-hidden="true">♡</span>安排约会</button></div>'
+    +'<nav id="home-shortcuts" class="home-shortcuts" aria-label="常用功能"><button type="button" data-go="care"><span aria-hidden="true">♡</span>沟通与关怀</button><button type="button" data-go="plan"><span aria-hidden="true">✓</span>计划与打卡</button><button type="button" data-go="activity"><span aria-hidden="true">↗</span>出游与惊喜</button></nav>'
     +'<div class="home-grid">'+section(month+'月陪伴打卡','<p class="check-count"><strong>'+n+'</strong><span> / 8 项完成</span></p><progress value="'+n+'" max="8" aria-label="本月完成度"></progress><p class="notes month-theme">'+e(m.data.text||'还没安排')+'</p>'+attribution(row)+'<div class="actions"><button data-go="plan" class="quiet">查看计划与打卡</button></div>','check-card')
     +section('近期安排',recent?'<ul class="list upcoming-list">'+recent+'</ul>':'<p class="muted">还没有即将到来的安排，找一天留给彼此吧。</p><div class="actions"><button data-quick="activity" class="quiet">添加安排</button></div>','upcoming-card')+'</div>'
     +'<button type="button" class="quiet reminder-link" data-go="reminders">提醒中心 <strong>'+reminders.length+'</strong> ›</button>'
@@ -168,6 +170,9 @@ function render(){
  const tabs=current==='plan'?planTabs:current==='expense'?recordTabs:null;
  $('subnav').innerHTML=tabs?'<nav class="subnav" aria-label="当前分类">'+tabs.map(([v,l])=>'<button type="button" class="quiet" data-subview="'+v+'" aria-current="'+(v===view)+'">'+e(l)+'</button>').join('')+'</nav>':'';
  $('profile-panel').hidden=view!=='data';
+ const startPush=view==='data'&&$('push-panel').hidden;
+ $('push-panel').hidden=view!=='data';
+ if(startPush)void refreshPush();
  if(view!=='data'){$('account-panel').hidden=true;$('change-password').reset();}
  rendered=new Map(rows.map(x=>[x.id,x]));
  $('content').innerHTML=({home,plan,care,activity:()=>recordSection('activity'),expense:()=>stats()+recordSection('expense'),memories:()=>recordSection('wish')+recordSection('anniversary')+recordSection('photo'),reminders,data})[view]();
@@ -350,8 +355,12 @@ $('login').addEventListener('submit',async event=>{
 });
 async function endSession(){
  if(!leave())return;
+ $('logout').disabled=true;$('unbound-logout').disabled=true;
+ let pushDisabled=true;
+ try{await deviceUnsubscribe();}catch{pushDisabled=false;}
+ finally{$('logout').disabled=false;$('unbound-logout').disabled=false;}
  const revokeServer=api.logout();clear();
- try{await revokeServer;status('已退出。');}catch{status('已清除本机登录。服务器未确认会话撤销。',true);}
+ try{await revokeServer;status(pushDisabled?'已退出。':'已退出，但未能确认此设备推送已关闭。可在系统通知设置中关闭。',!pushDisabled);}catch{status('已清除本机登录。服务器未确认会话撤销。',true);}
 }
 $('logout').addEventListener('click',endSession);
 $('unbound-logout').addEventListener('click',endSession);
@@ -395,6 +404,81 @@ $('initial-password').addEventListener('submit',async event=>{
   clear();status('密码已设置。请使用该邮箱和新密码登录。');
  }catch(err){status(err.message,true);}finally{f.reset();b.disabled=false;}
 });
+const panel=$('push-panel'),pushStatus=$('push-status');
+let pushRegistration=null,pushKey=null,pushBusy=false;
+function decodePushKey(key){
+ if(typeof key!=='string'||!/^[A-Za-z0-9_-]{87}$/.test(key))throw new Error('推送配置未就绪。');
+ const bytes=Uint8Array.from(atob(key.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0));
+ if(bytes.length!==65||bytes[0]!==4)throw new Error('推送配置未就绪。');
+ return bytes;
+}
+async function refreshPush(){
+ const stamp=epoch;
+ pushKey=null;
+ if(!('Notification' in window)||!('PushManager' in window)||!('serviceWorker' in navigator)){
+   pushStatus.textContent='这台设备的当前打开方式不支持手机推送。iPhone 请先添加到主屏幕，再从桌面打开。';return;
+ }
+ pushStatus.textContent='正在检查此设备的推送服务…';
+ try{
+   const registration=await navigator.serviceWorker.getRegistration('./');
+   if(!registration?.active)throw new Error('暂不可用');
+   const cfg=await api.pushAction('config');
+   const key=decodePushKey(cfg.vapidPublicKey);
+   const sub=await registration.pushManager.getSubscription();
+   if(stamp!==epoch)return;
+   pushRegistration=registration;pushKey=key;
+   pushStatus.textContent=sub?'此设备已订阅。推送不会显示记录详情。':'此设备尚未开启手机推送。站内提醒不受影响。';
+   $('push-enable').hidden=Boolean(sub);
+   $('push-disable').hidden=!sub;$('push-test').hidden=!sub;
+ }catch{
+   if(stamp===epoch){
+     pushStatus.textContent='手机推送暂未就绪。可继续使用站内提醒。';
+     for(const id of ['push-enable','push-disable','push-test'])$(id).hidden=true;
+   }
+ }
+}
+async function deviceUnsubscribe(){
+ if(!('serviceWorker' in navigator))return;
+ const r=await navigator.serviceWorker.getRegistration('./');
+ const sub=await r?.pushManager?.getSubscription();
+ if(!sub)return;
+ const endpoint=sub.endpoint;
+ const removed=await sub.unsubscribe();
+ if(!removed&&await r.pushManager.getSubscription())throw new Error('无法关闭此设备的通知，请在系统中关闭。');
+ // Local revocation stops delivery. Do not block sign-out on the server cleanup request.
+ await Promise.race([api.pushAction('unsubscribe',{endpoint}).catch(()=>{}),new Promise(resolve=>setTimeout(resolve,1500))]);
+}
+async function pushWork(fn){
+ if(pushBusy)return;
+ const stamp=epoch;pushBusy=true;
+ panel.querySelectorAll('button').forEach(b=>b.disabled=true);
+ try{await fn(stamp);}
+ catch(err){if(stamp===epoch)pushStatus.textContent=err.status===429?'测试消息发送过于频繁，两分钟后再试。':err.message||'推送操作失败，请稍后重试。';}
+ finally{pushBusy=false;panel.querySelectorAll('button').forEach(b=>b.disabled=false);}
+}
+$('push-enable').addEventListener('click',()=>void pushWork(async stamp=>{
+ if(!pushKey||!pushRegistration)throw new Error('推送服务暂未就绪。');
+ const permission=await Notification.requestPermission();
+ if(permission!=='granted')throw new Error('这台设备未允许通知。可在系统或浏览器设置中开启。');
+ if(stamp!==epoch)return;
+ const reg=pushRegistration;
+ const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKey});
+ if(stamp!==epoch){await sub.unsubscribe();return;}
+ try{await api.pushAction('subscribe',{subscription:sub.toJSON()});}
+ catch(err){await sub.unsubscribe();throw err;}
+ await refreshPush();
+}));
+$('push-disable').addEventListener('click',()=>void pushWork(async()=>{await deviceUnsubscribe();await refreshPush();}));
+$('push-test').addEventListener('click',()=>void pushWork(async stamp=>{
+ const sub=await pushRegistration?.pushManager.getSubscription();
+ if(!sub)throw new Error('这台设备尚未开启推送。');
+ await api.pushAction('test',{endpoint:sub.endpoint});
+ if(stamp===epoch)pushStatus.textContent='已请求发送测试提醒。请检查设备的通知；实际送达取决于系统设置。';
+}));
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',event=>{
+ if(event.data?.type==='family-reminders'&&family)go('reminders');
+});
+
 if(!api.configured)status('站点尚未接入 Supabase。部署配置完成后才能登录。');
 else {
  try{

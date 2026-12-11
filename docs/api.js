@@ -153,3 +153,8 @@ export async function changePassword(oldPassword,password){
   setSession(s);
   return authReq('/auth/v1/user',{method:'PUT',body:{password}});
 }
+
+// Dormant until the authenticated Edge Function returns its public VAPID key.
+export function pushAction(action,data={}){
+  return authReq('/functions/v1/family-push',{method:'POST',body:{action,...data}});
+}
