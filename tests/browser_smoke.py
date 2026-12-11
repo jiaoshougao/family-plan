@@ -104,7 +104,7 @@ def main():
   manifest.goto(base)
   expect(manifest.locator('#status')).to_contain_text('尚未接入')
   manifest.wait_for_function("navigator.serviceWorker.getRegistration().then(r=>r?.active?.state==='activated')")
-  assert 'happiness-public-shell-v5notices1' in manifest.evaluate('caches.keys()')
+  assert 'happiness-public-shell-v6interactions2' in manifest.evaluate('caches.keys()')
   manifest.close()
   pages=[]
   errors=[]
