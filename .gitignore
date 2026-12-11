@@ -1,0 +1,9 @@
+.env
+.env.*
+*.zip
+*_backup*.json
+*-backup*.json
+backup-*.json
+node_modules/
+.browser-tool/
+__pycache__/
