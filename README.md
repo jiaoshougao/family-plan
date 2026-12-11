@@ -6,6 +6,7 @@
 
 - docs/：直接部署到 GitHub Pages 的 HTML/CSS/JavaScript、PWA 资源和公开 API 配置。
 - supabase/001_family.sql：首次建库、RLS、作者隔离和私有存储。
+- supabase/002_actor_labels.sql：升级家庭昵称、创建与最近编辑标记；在新版前端发布之前应用。
 - supabase/bind-family.template.sql：管理员将两个已经验证的账号绑定为同一个家庭。
 - tests/：整数分金额、旧版迁移、真实嵌入 PostgreSQL RLS 测试和 Chromium 界面测试。
 - OPERATIONS.md：部署、验收、日常使用及备份恢复。
