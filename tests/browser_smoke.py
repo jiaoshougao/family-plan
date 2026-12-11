@@ -1,6 +1,7 @@
 """Run with Python Playwright and Chromium. Browser is real; hosted API/Auth is mocked."""
 import json
 import base64
+from datetime import datetime, timezone
 import os
 from functools import partial
 from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
@@ -53,13 +54,13 @@ def mock(route):
    return reply([v for k,v in sorted(store.items()) if k>after and can(v)])
   if rq.method=='POST':
    row=rq.post_data_json
-   row=dict({'plan_month':None,'record_date':None,'private':False,'amount_cents':0,'author_id':who,'last_editor_id':who,'origin':'manual','rev':1},**row)
+   row=dict({'plan_month':None,'record_date':None,'private':False,'amount_cents':0,'author_id':who,'last_editor_id':who,'origin':'manual','rev':1,'updated_at':datetime.now(timezone.utc).isoformat()},**row)
    if row['id'] in store:return reply({'code':'23505'},409)
    store[row['id']]=row
    return reply([row],201)
   row=store.get(q['id'][3:])
   if not row or not can(row) or row['rev']!=int(q['rev'][3:]):return reply([])
-  if rq.method=='PATCH':row.update(rq.post_data_json);row['rev']+=1;row['last_editor_id']=who;return reply([row])
+  if rq.method=='PATCH':row.update(rq.post_data_json);row['rev']+=1;row['last_editor_id']=who;row['updated_at']=datetime.now(timezone.utc).isoformat();return reply([row])
   if rq.method=='DELETE':return reply([store.pop(row['id'])])
  if path.startswith('/storage/v1/object'):
   prefix=path.split('happiness-family-photos',1)[1].lstrip('/')
@@ -82,12 +83,12 @@ def main():
   manifest.goto(base)
   expect(manifest.locator('#status')).to_contain_text('尚未接入')
   manifest.wait_for_function("navigator.serviceWorker.getRegistration().then(r=>r?.active?.state==='activated')")
-  assert 'happiness-public-shell-v3' in manifest.evaluate('caches.keys()')
+  assert 'happiness-public-shell-v4' in manifest.evaluate('caches.keys()')
   manifest.close()
   pages=[]
   errors=[]
   for who,size in [('a',{'width':1366,'height':920}),('b',{'width':390,'height':844})]:
-   ctx=browser.new_context(viewport=size,accept_downloads=True,service_workers='block')
+   ctx=browser.new_context(viewport=size,accept_downloads=True,service_workers='block',reduced_motion='reduce')
    ctx.add_init_script('''(() => {
      window.PushManager = function () {};
      window.Notification = { requestPermission: async () => 'granted' };
@@ -119,10 +120,10 @@ def main():
    expect(page.locator('#status')).to_have_text('已同步。')
    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
    shortcuts=page.locator('#home-shortcuts')
-   assert shortcuts.get_by_role('button').count()==12
+   assert shortcuts.get_by_role('button').count()==13
    assert page.locator('#subnav').count()==0
    cases=[('年度计划','年度幸福计划'),('月度打卡',r'月计划与陪伴打卡'),('沟通与关怀','三级关怀怎么做'),
-          ('出游与惊喜','约会、出游与惊喜'),('幸福基金','幸福基金明细'),('提醒中心','提醒中心'),
+          ('出游与惊喜','约会、出游与惊喜'),('秘密惊喜','只属于自己的惊喜'),('幸福基金','幸福基金明细'),('提醒中心','提醒中心'),
           ('心愿清单','共同心愿'),('生日与纪念日','生日与纪念日'),('幸福相册','幸福相册'),
           ('年度幸福报告',r'年幸福回顾'),('备份与迁移','历史备份与迁移'),('账号与设置',expected)]
    from re import compile
@@ -139,6 +140,15 @@ def main():
     expect(page.locator('#feature-area')).to_be_hidden()
 
   a,b=pages
+  b.set_viewport_size({'width':320,'height':690})
+  assert b.evaluate('document.documentElement.scrollWidth <= innerWidth')
+  assert b.locator('#home-shortcuts').evaluate('(n)=>getComputedStyle(n).gridTemplateColumns.split(" ").length')==2
+  assert b.locator('.bottom-nav').evaluate('(n)=>getComputedStyle(n).position')=='fixed'
+  assert b.locator('#home-shortcuts button').first.evaluate('(n)=>getComputedStyle(n).transitionDuration')=='0s'
+  b.locator('#profile').focus()
+  b.keyboard.press('Shift+Tab')
+  assert b.locator('#header-reminders').evaluate('(n)=>document.activeElement===n&&getComputedStyle(n).outlineStyle==="solid"')
+  b.set_viewport_size({'width':390,'height':844})
   onboarding=browser.new_context(service_workers='block')
   onboarding.route(base+'config.js',lambda r:r.fulfill(status=200,content_type='text/javascript',body="export const config={url:'https://fake.supabase.co',publishableKey:'sb_publishable_test'};"))
   onboarding.route('https://fake.supabase.co/**',mock)
@@ -152,7 +162,7 @@ def main():
   expect(page.get_by_label('邮箱')).to_be_visible()
   onboarding.close()
   def nav(page,label):
-   home_tiles={'幸福基金','沟通与关怀','幸福相册','提醒中心','年度计划','月度打卡','出游与惊喜','备份与迁移'}
+   home_tiles={'幸福基金','沟通与关怀','幸福相册','提醒中心','年度计划','月度打卡','出游与惊喜','秘密惊喜','备份与迁移'}
    if label in home_tiles:page.locator('#home-shortcuts').get_by_role('button',name=label,exact=False).click()
    else:page.get_by_role('button',name=label,exact=True).click()
   nav(a,'记一笔支出')
@@ -181,12 +191,25 @@ def main():
   nav(b,'出游与惊喜');nav(b,'同步')
   expect(b.locator('#status')).to_have_text('已同步。')
   expect(b.get_by_text('仅本人可见的合成惊喜',exact=True)).to_have_count(0)
-  nav(a,'提醒中心')
+  expect(a.locator('#reminder-badge')).to_be_visible()
+  nav(a,'秘密惊喜')
+  expect(a.get_by_label('活动类型')).to_have_value('日常小惊喜')
+  expect(a.get_by_label('仅自己可见',exact=True)).to_have_count(0)
+  a.get_by_label('具体安排').fill('独立秘密入口的合成惊喜')
+  nav(a,'保存')
+  expect(a.locator('#content').get_by_text('独立秘密入口的合成惊喜',exact=True)).to_be_visible()
+  a.locator('#header-reminders').click()
+  expect(a.locator('#reminder-badge')).to_be_hidden()
+  assert a.evaluate('Object.values(localStorage).every(v=>/^\\d+$/.test(v))')
   expect(a.locator('#content').get_by_text('仅本人可见的合成惊喜',exact=True)).to_be_visible()
-  nav(a,'查看')
-  expect(a.locator('article:focus').get_by_text('仅本人可见的合成惊喜',exact=True)).to_be_visible()
+  a.locator('#content').get_by_role('button',name='查看',exact=True).first.click()
+  expect(a.locator('article:focus')).to_be_visible()
   nav(b,'提醒中心')
   expect(b.get_by_text('仅本人可见的合成惊喜',exact=True)).to_have_count(0)
+  expect(b.locator('#reminder-badge')).to_be_hidden()
+  nav(b,'秘密惊喜')
+  expect(b.get_by_text('独立秘密入口的合成惊喜',exact=True)).to_have_count(0)
+  expect(b.get_by_text('更新了自己的秘密惊喜',exact=True)).to_have_count(0)
   nav(a,'幸福相册')
   a.get_by_label('照片说明').fill('合成图标测试')
   a.locator('input[name=photo]').set_input_files(DOCS/'icon-192.png')
@@ -242,7 +265,7 @@ def main():
   expect(a.locator('#status')).to_have_text('已退出。')
   assert push_calls.count('unsubscribe')==2,push_calls
   assert not errors,errors
-  print('Chromium smoke passed: all 12 homepage inline features, mobile fixed nav, quick actions, nickname, authored records, reminders, legacy marker/import retry, worker registration, account security, CRUD/sync, privacy fixture, photo and backup.')
+  print('Chromium smoke passed: all 13 homepage inline features, viewports 320/390/1366, focus/reduced motion, mobile fixed nav, quick actions, nickname, authored records, reminders, legacy marker/import retry, worker registration, account security, CRUD/sync, privacy fixture, photo and backup.')
   browser.close()
  server.shutdown()
 
