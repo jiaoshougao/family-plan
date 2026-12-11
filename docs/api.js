@@ -182,3 +182,9 @@ export function saveNoticePreferences(settings){
   method:'POST',body:{...settings,user_id:getUser().id},headers:{Prefer:'resolution=merge-duplicates,return=minimal'}
  });
 }
+
+
+export function interactionRpc(name,body={}) {
+  if(!/^happiness_[a-z0-9_]+$/.test(name))throw new Error('无效的操作。');
+  return authReq('/rest/v1/rpc/'+name,{method:'POST',body});
+}

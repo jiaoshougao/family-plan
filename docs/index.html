@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head>
-<meta charset="utf-8"><meta name="family-plan-release" content="20261211-notices5">
+<meta charset="utf-8"><meta name="family-plan-release" content="20261211-interactions2">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#F8F7FF">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -9,7 +9,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'; worker-src 'self'">
 <title>我们的幸福计划</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="./icon-192.png"><link rel="stylesheet" href="./style.css?v=20261211-notices5">
+<link rel="apple-touch-icon" href="./icon-192.png"><link rel="stylesheet" href="./style.css?v=20261211-interactions2">
+<link rel="stylesheet" href="./interaction-home.css?v=20261211-interactions2"><link rel="stylesheet" href="./mood.css?v=20261211-interactions2"><link rel="stylesheet" href="./blindbox.css?v=20261211-interactions2"><link rel="stylesheet" href="./talk.css?v=20261211-interactions2">
 </head><body>
 <main class="shell">
   <header class="brand">
@@ -48,6 +49,11 @@
         <p class="muted">修改只影响手机推送。共享操作仍会进入对方的站内消息。</p>
         <fieldset><legend>操作和事项</legend><div id="notification-categories" class="checks"></div></fieldset>
         <fieldset><legend>倒计时节点</legend><div id="notification-milestones" class="checks"></div></fieldset>
+        <fieldset id="notification-quiet"><legend>手机推送免打扰 · 北京时间</legend>
+          <label class="check-row"><input type="checkbox" name="quiet_enabled">开启免打扰</label>
+          <div class="fields"><label>开始<input type="time" name="quiet_start" value="22:00" required></label><label>结束<input type="time" name="quiet_end" value="08:00" required></label></div>
+          <small>站内仍会记录，过期的提醒不补发。</small>
+        </fieldset>
         <div class="actions"><button type="submit" class="quiet">保存推送偏好</button></div>
       </form>
       <div class="actions"><button id="push-enable" type="button" hidden>开启此设备推送</button><button id="push-test" type="button" class="quiet" hidden>测试推送</button><button id="push-disable" type="button" class="quiet" hidden>关闭此设备推送</button></div>
@@ -55,9 +61,10 @@
     <section id="account-panel" class="surface no-print" hidden><h2>修改密码</h2><p>设置成功后请用新密码重新登录。请不要把密码告诉任何人。</p>
       <form id="change-password"><div class="fields"><label>当前密码<input name="oldPassword" type="password" autocomplete="current-password" required></label><label>新密码<input name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label><label>再次输入新密码<input name="confirm" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label></div><button>保存新密码</button></form></section>
     <div id="content"></div>
+    <div id="interaction-panel" hidden></div>
     </div>
     <footer><span id="sync"></span><button id="refresh" class="quiet" type="button">同步</button></footer>
   </div>
 </main>
-<script type="module" src="./app.js?v=20261211-notices5"></script>
+<script type="module" src="./app.js?v=20261211-interactions2"></script>
 </body></html>

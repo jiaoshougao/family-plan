@@ -1,0 +1,26 @@
+.interaction-home{display:grid;gap:10px;min-width:0}
+.interaction-home .heading-row{margin:0}
+.inter-home-mood,.inter-bento,.inter-due{border-radius:22px;box-shadow:0 5px 16px #684d8820;min-width:0}
+.inter-home-mood{background:linear-gradient(135deg,#ffe1eb,#fff0ed);padding:11px;color:#462c3d}
+.inter-home-mood .inter-full{display:flex;align-items:center;justify-content:space-between;width:100%;padding:4px 6px;background:transparent;color:inherit;text-align:left;box-shadow:none}
+.inter-full b,.inter-bento strong,.inter-due strong{display:block;font-weight:800}
+.inter-full small,.inter-bento small,.inter-due small{display:block;color:inherit;opacity:.86}
+.inter-mood-choices{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:4px}
+.inter-mood-choices .inter-quick-mood{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:13px;padding:6px 1px;font-size:.75rem;background:#ffffffb8;color:#462c3d;box-shadow:none}
+.inter-quick-mood svg{width:25px;height:25px}
+.inter-quick-mood:hover,.inter-quick-mood:focus-visible{background:#fff}
+.inter-bento-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.inter-bento{position:relative;isolation:isolate;overflow:hidden;display:block;text-align:left;min-height:112px;padding:11px}
+.inter-bento.blindbox{background:#ffe5a7;color:#69411b}
+.inter-bento.talk{background:#e5d8ff;color:#463466}
+.inter-bento .inter-art{width:76px;height:66px;position:absolute;inset:auto -7px -10px auto;z-index:-1;opacity:.96}
+.inter-bento strong,.inter-bento small{max-width:max(75%,8rem);text-wrap:balance}
+.inter-icon{width:19px;height:19px;flex:none;vertical-align:middle}
+.inter-bento .inter-icon{margin-bottom:5px}
+.inter-due{display:flex;align-items:center;gap:9px;text-align:left;width:100%;padding:10px 13px;background:#fff;color:#463466}
+.inter-due span{flex:1;min-width:0}
+#interaction-panel{display:grid;gap:12px;min-width:0}
+#notification-quiet label{min-width:0}
+#notification-quiet input[type=time]{width:100%}
+@media(min-width:600px){.inter-bento .inter-art{width:108px;height:89px;inset:auto 3px -11px auto}.inter-bento{padding:14px;min-height:118px}.inter-quick-mood svg{width:29px;height:29px}}
+@media(prefers-reduced-motion:reduce){.interaction-home *,.interaction-home *::before,.interaction-home *::after{animation:none!important;transition:none!important}}
