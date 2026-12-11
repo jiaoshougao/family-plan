@@ -27,8 +27,11 @@
       <button type="button" data-view="expense"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5h-3v14h14v-14h-3M8 12h8m-8 4h8"/><rect x="8" y="3.5" width="8" height="5" rx="1.5"/></svg><span>记录</span></button>
       <button type="button" data-view="data"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg><span>我的</span></button>
     </nav>
+    <div id="home-overview"></div>
+    <div id="feature-area" class="feature-area" hidden>
+    <div class="feature-heading"><h2 id="feature-title" tabindex="-1">家庭功能</h2><button id="close-feature" type="button" class="quiet">收起</button></div>
+    <p id="feature-status" class="status panel-status" aria-hidden="true"></p>
     <section id="profile-panel" class="surface profile-panel" hidden><div><small>当前登录</small><h2 id="profile-name">家庭成员</h2></div><div class="actions"><button type="button" id="account" class="quiet">改密码</button><button type="button" id="logout" class="quiet">退出</button></div></section>
-    <div id="subnav"></div>
     <section id="push-panel" class="surface no-print" hidden>
       <h2>手机推送</h2><p id="push-status" role="status">站内提醒始终可用。</p>
       <small>通知只会提示有提醒，不显示约会、惊喜或沟通内容。主动退出此设备会关闭订阅；仅关闭网页或应用不会。</small>
@@ -37,6 +40,7 @@
     <section id="account-panel" class="surface no-print" hidden><h2>修改密码</h2><p>设置成功后请用新密码重新登录。请不要把密码告诉任何人。</p>
       <form id="change-password"><div class="fields"><label>当前密码<input name="oldPassword" type="password" autocomplete="current-password" required></label><label>新密码<input name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label><label>再次输入新密码<input name="confirm" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label></div><button>保存新密码</button></form></section>
     <div id="content"></div>
+    </div>
     <footer><span id="sync"></span><button id="refresh" class="quiet" type="button">同步</button></footer>
   </div>
 </main>

@@ -65,3 +65,23 @@ body{background:radial-gradient(ellipse at 50% 0,#f4e8d8 0,transparent 510px),#f
 .home-shortcuts button span{color:#8b5135;font-size:1.08rem;line-height:1}
 @media(max-width:450px){.home-shortcuts button{flex-direction:column;gap:2px;line-height:1.25;font-size:.82rem;padding:4px 2px}}
 @media print{.home-shortcuts{display:none!important}}
+
+.feature-directory{background:#fffaf2;border:1px solid var(--line);border-radius:18px;padding:12px;margin:0 0 14px}
+.feature-directory-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.feature-directory-heading h2{font-size:1.07rem;margin:0}
+.feature-directory-heading small{font-size:.73rem}
+.home-shortcuts{margin:0;gap:6px}
+.home-shortcuts button{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);justify-content:start;gap:2px 8px;min-height:58px;text-align:left;padding:7px 9px;line-height:1.24}
+.home-shortcuts button[aria-expanded=true]{background:#efdeca;border-color:#af886a}
+.home-shortcuts button .shortcut-icon{grid-row:span 2;font-size:1.2rem;text-align:center}
+.home-shortcuts button strong{font-size:.94rem;overflow-wrap:anywhere}
+.home-shortcuts button small{grid-column:2;font-size:.71rem;overflow-wrap:anywhere}
+.home-shortcuts .shortcut-badge{font-size:.7em;border-radius:40px;background:#8b5135;color:#fff;padding:1px 4px}
+.feature-area{scroll-margin-top:12px}
+.feature-heading{display:flex;justify-content:space-between;align-items:center;gap:9px;margin:10px 0 8px}
+.feature-heading h2{margin:0}
+@media(max-width:450px){.home-shortcuts button{display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:64px;text-align:center;padding:4px 2px}.home-shortcuts button strong{font-size:.78rem}.home-shortcuts button small{font-size:.63rem}.home-shortcuts button .shortcut-icon{font-size:1rem}}
+@media print{.feature-directory,.feature-heading,.feature-area .profile-panel{display:none!important}}
+
+.panel-status:empty{display:none}
+@media print{.panel-status,body[data-panel=report] #home-overview{display:none!important}}
