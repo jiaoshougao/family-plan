@@ -24,7 +24,7 @@ const conf={
  photo:{title:'幸福相册',heading:'添加照片',fields:[['record_date','拍摄日期','date',1],['title','照片说明','text',1],['photo','照片（最多 5 MB）','file',1]]}
 };
 let rows=[],family=null,actors=new Map(),quickKind='',remindersOpened=0,view='home',year=new Date().getFullYear(),month=new Date().getMonth()+1,epoch=0;
-let notices=[],noticeUnread=0,noticeOK=false,journalFilter='all';
+let notices=[],noticeUnread=0,noticeOK=false,journalFilter='all',wishFilter='all',wishSheetId=null;
 let openCards=new Set();
 let activeInteraction=null,interactionInitial=null,interactionDirty=false,talkUpcoming=null,nextUpcomingRead=0;
 let readSequence=0, setupLink=null;
@@ -34,10 +34,10 @@ let busy=false,dirty=false,lastRead=0,editSnapshot=null,rendered=new Map(),urls=
 const familyRows=(y=year)=>rows.filter(r=>r.plan_year===y);
 const find=id=>rows.find(r=>r.id===id);
 const span=(x,name='span')=>'<'+name+'>'+e(x)+'</'+name+'>';
-function status(msg,bad=false){for(const id of ['status','feature-status']){$(id).textContent=msg;$(id).dataset.error=String(bad);}}
+function status(msg,bad=false){for(const id of ['status','feature-status']){$(id).textContent=msg;$(id).dataset.error=String(bad);}if($('wish-dialog').open){$('wish-feedback').textContent=msg;$('wish-feedback').dataset.error=String(bad);}}
 function revoke(){for(const url of urls)URL.revokeObjectURL(url);urls.clear();}
 function clear(){
-  disposeInteraction();interactionInitial=null;talkUpcoming=null;nextUpcomingRead=0;openCards.clear();journalFilter='all';
+  disposeInteraction();interactionInitial=null;talkUpcoming=null;nextUpcomingRead=0;openCards.clear();journalFilter='all';wishFilter='all';clearWishSheet();
   epoch++;family=null;rows=[];notices=[];noticeUnread=0;noticeOK=false;$('notification-preferences').hidden=true;actors.clear();quickKind='';remindersOpened=0;busy=false;dirty=false;editSnapshot=null;rendered.clear();lastRead=0;revoke();
   $('app').hidden=true;$('landing').hidden=false;$('login').hidden=!api.configured;$('content').replaceChildren();$('home-overview').replaceChildren();$('feature-area').hidden=true;$('unbound-logout').hidden=!api.getUser();$('profile').hidden=true;$('profile-label').textContent='';$('header-reminders').hidden=true;$('reminder-badge').hidden=true;$('profile-panel').hidden=true;$('push-panel').hidden=true;$('profile-name').textContent='家庭成员';
   setupLink=null;$('initial-password').hidden=true;$('initial-password').reset();$('initial-email').textContent='';
@@ -120,6 +120,8 @@ const icons={
  plus:'<path d="M12 5v14m-7-7h14"/>',
  arrow:'<path d="M5 12h14m-5-5 5 5-5 5"/>',
  spark:'<path d="M12 3v7m0 4v7m-9-9h7m4 0h7M5.5 5.5l4 4m5 5 4 4m0-13-4 4m-5 5-4 4"/>',
+ dots:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+ close:'<path d="m6 6 12 12M18 6 6 18"/>',
  lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/>'
 };
 const glyph=name=>'<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true">'+icons[name]+'</svg>';
@@ -311,6 +313,93 @@ function recordSection(kind,{form=true,filter=()=>true}={}){
  const arr=(kind==='anniversary'?rows:familyRows()).filter(r=>r.kind===kind&&rowVisible(r)&&filter(r));
  return section(conf[kind].title,(form?recordForm(kind):'')+groupedCards(arr,true));
 }
+const wishArt='<svg class="wish-art" viewBox="0 0 160 154" aria-hidden="true"><ellipse cx="99" cy="125" rx="49" ry="7" class="shadow" opacity=".30"/><g transform="rotate(14 113 69)"><rect x="79" y="27" width="68" height="90" rx="5" class="shadow" opacity=".5"/><rect x="77" y="23" width="68" height="90" rx="5" fill="#ff99ba" stroke="#b5426a" stroke-width="1.5"/><path d="M99 51h25m-25 9h21m-19 11h24m-29 8h22" class="fine" opacity=".64"/></g><g transform="rotate(-13 83 74)"><rect x="49" y="28" width="73" height="96" rx="6" class="shadow"/><rect x="44" y="24" width="73" height="96" rx="6" class="st"/><rect x="53" y="34" width="55" height="59" rx="4" fill="#ffd8e6" stroke="#f3b4cb"/><path d="M81 78C49 59 69 48 81 60c12-12 32-1 0 18Z" fill="#ff83a7" stroke="#ad3962"/><path d="M60 106h45" class="fine" opacity=".35"/></g><path d="M27 33v17m-8-8h16m111 69v16m-8-8h16M118 9v14m-7-7h14" stroke="#b5406a" stroke-width="1.7"/></svg>';
+const wishFilters={all:'全部',pending:'待实现',done:'已实现'};
+const wishActions=(mode,id,txt,classes='')=>'<button type="button" class="'+classes+'" data-wish-'+mode+'="'+e(id)+'">'+txt+'</button>';
+function wishMeta(r){
+ const actor=actors.get(r.author_id)||'家庭成员';
+ const dt=recordDay(r);
+ return e(actor)+' 写下'+(dt?' · '+e(shortDate(dt))+(r.rev>1?' 更新':''):'');
+}
+function wishPage(){
+ const list=familyRows().filter(r=>r.kind==='wish'&&rowVisible(r)).sort((a,b)=>(Date.parse(b.updated_at)||0)-(Date.parse(a.updated_at)||0));
+ const pending=list.filter(r=>!r.data.done), done=list.filter(r=>r.data.done);
+ const filters=Object.entries(wishFilters).map(([key,label])=>'<button type="button" data-wish-filter="'+key+'" aria-pressed="'+(wishFilter===key)+'">'+label+'</button>').join('');
+ const band=(items,complete)=>{
+   const blocks=items.map(r=>'<article class="wish-tile'+(complete?' wish-done':'')+'" data-record="'+e(r.id)+'"><span class="wish-mark">'+glyph(complete?'check':'wish')+'</span><div class="wish-copy"><h3>'+e(r.data.title||'心愿')+'</h3>'+(!complete&&r.data.note?'<p class="wish-note">'+e(r.data.note)+'</p>':'')+'<p class="wish-meta">'+wishMeta(r)+'</p></div><div class="wish-controls">'+(complete?'':'<button type="button" class="wish-fulfill" data-wish-fulfill="'+e(r.id)+'" aria-label="实现：'+e(r.data.title||'心愿')+'">'+glyph('check')+'<span>实现</span></button>')+'<button type="button" class="wish-more" data-wish-more="'+e(r.id)+'" aria-label="查看详情和操作：'+e(r.data.title||'心愿')+'">'+glyph('dots')+'</button></div></article>').join('');
+   return '<section class="wish-band'+(complete?' done-band':'')+'" aria-labelledby="wish-'+(complete?'done':'pending')+'"><div class="wish-band-head"><h3 id="wish-'+(complete?'done':'pending')+'">'+(complete?'已经实现':'还想一起做')+'</h3><small>'+items.length+' 个心愿</small></div>'+(blocks||'<p class="wish-empty">'+(complete?'还没有已实现的心愿。':'没有待实现的心愿。可以写一个新的。')+'</p>')+'</section>';
+ };
+ return '<div class="wish-page"><section class="wish-hero" aria-labelledby="wish-hero-title"><p class="wish-kicker">'+e(year)+' · 我们的小小愿望</p><h2 id="wish-hero-title">心愿清单</h2><p class="wish-promise">把想一起做的事，慢慢变成回忆。</p>'+wishArt+'<div class="wish-hero-actions"><div class="wish-counts"><span>'+pending.length+' 个待实现</span><span>'+done.length+' 个已实现</span></div><button type="button" data-wish-new class="wish-primary">'+glyph('plus')+'写个心愿</button></div></section><div class="wish-filters" role="group" aria-label="筛选心愿">'+filters+'</div>'+(wishFilter!=='done'?band(pending,false):'')+(wishFilter!=='pending'?band(done,true):'')+'</div>';
+}
+function clearWishSheet(){
+ const sheet=$('wish-dialog');
+ if(sheet.open)sheet.close();
+ $('wish-dialog-main').replaceChildren();
+ $('wish-dialog-title').textContent='';
+ $('wish-feedback').textContent='';
+ wishSheetId=null;
+}
+function closeWishSheet(){
+ if(busy||(dirty&&!confirm('放弃未保存的编辑？')))return;
+ dirty=false;editSnapshot=null;clearWishSheet();
+}
+function showWishSheet(title,markup,id=null){
+ const sheet=$('wish-dialog');
+ wishSheetId=id;
+ $('wish-dialog-title').textContent=title;
+ $('wish-dialog-main').innerHTML=markup;
+ $('wish-feedback').textContent='';
+ if(!sheet.open)sheet.showModal();
+}
+function wishDetails(r){
+ const statusText=r.data.done?'已实现':'待实现',id=r.id;
+ showWishSheet(r.data.title||'心愿','<p class="wish-detail-state">'+statusText+'</p>'+(r.data.note?'<p class="wish-full-note">'+e(r.data.note)+'</p>':'')+attribution(r)+'<div class="wish-sheet-actions">'+wishActions('edit',id,'编辑心愿')+(r.data.done?wishActions('reopen',id,'恢复为待实现'):wishActions('fulfill',id,'标记为已实现'))+wishActions('delete',id,'删除心愿','wish-danger')+'</div>',id);
+}
+function wishForm(row=null){
+ editSnapshot=row;dirty=false;
+ const form='<form class="wish-form" data-form="wish"><label>想一起做什么？<input name="title" type="text" value="'+e(row?.data.title||'')+'" required maxlength="200" placeholder="写下一个想一起实现的心愿"></label><label>补充说明（选填）<textarea name="note" maxlength="3500" placeholder="比如想去的时间，或要带的东西">'+e(row?.data.note||'')+'</textarea></label><button class="wish-primary">保存心愿</button></form>';
+ showWishSheet(row?'编辑心愿':'写个心愿',form,row?.id);
+ // Let the user open the keyboard; don't hide the sheet behind it immediately.
+ $('wish-dialog-title').focus({preventScroll:true});
+}
+function wishFocus(id=null){
+ if(view!=='wish')return;
+ const trigger=id?[...$('content').querySelectorAll('[data-wish-more]')].find(b=>b.dataset.wishMore===id):null;
+ (trigger||$('content').querySelector('[data-wish-filter][aria-pressed=true]'))?.focus({preventScroll:true});
+}
+async function wishMutate(row,operation){
+ if(busy)return;
+ const stamp=epoch;let ok=false;
+ const message={fulfill:'已实现，移到了回忆卡。',reopen:'已恢复为待实现。',delete:'已删除心愿。'}[operation];
+ await work(async()=>{
+   if(operation==='delete'){await api.remove(row);rows=rows.filter(r=>r.id!==row.id);}
+   else put(await api.edit(row,{data:{...row.data,done:operation==='fulfill'}}));
+   if(epoch!==stamp)return;
+   ok=true;clearWishSheet();
+ },message);
+ if(ok)wishFocus(row.id);
+}
+function wishClick(b){
+ const d=b.dataset;
+ if(d.wishFilter&&Object.hasOwn(wishFilters,d.wishFilter)){
+   wishFilter=d.wishFilter;$('content').innerHTML=wishPage();wishFocus();return true;
+ }
+ if(b.hasAttribute('data-wish-new')){wishForm();return true;}
+ for(const mode of ['more','edit','fulfill','reopen','delete','confirm','back']){
+   const id=b.getAttribute('data-wish-'+mode);
+   if(!id)continue;
+   const r=rendered.get(id);
+   if(!r||r.kind!=='wish'||r.plan_year!==year||!rowVisible(r))return true;
+   if(mode==='more'||mode==='back')wishDetails(r);
+   else if(mode==='edit')wishForm(r);
+   else if(mode==='delete'){
+     showWishSheet('确定删除这个心愿？','<p>删除后，家庭成员都看不到这条记录，且不能撤销。</p><div class="wish-sheet-actions">'+wishActions('back',id,'取消')+wishActions('confirm',id,'确认删除','wish-danger')+'</div>',id);
+   }else if(mode==='confirm')void wishMutate(r,'delete');
+   else if((mode==='fulfill'&&!r.data.done)||(mode==='reopen'&&r.data.done))void wishMutate(r,mode);
+   return true;
+ }
+ return false;
+}
 function care(){
  return section('三级关怀怎么做','<p class="note">先听对方真正需要什么，再解决问题。旅行和礼物不代替沟通，也不需要等到发生矛盾才安排陪伴。</p><div class="levels">'+levels.map(([a,b,c])=>'<div class="level"><h3>'+e(a)+'</h3><small>'+e(b)+'</small><p>'+e(c)+'</p></div>').join('')+'</div>')+recordSection('event');
 }
@@ -410,14 +499,15 @@ function render(){
  document.body.dataset.panel=view;
  $('feature-area').hidden=!item;
  if(item)$('feature-title').textContent=item[1];
- const panel=({annual,plan,care,journal,activity:()=>recordSection('activity'),surprise:()=>section('只属于自己的惊喜','<p>这个入口新建的惊喜只对你可见；另一位家庭成员不会看到它的内容或提醒。</p>')+recordSection('activity',{filter:r=>r.private&&r.author_id===api.getUser()?.id}),expense:()=>stats()+recordSection('expense'),wish:()=>recordSection('wish'),anniversary:()=>recordSection('anniversary'),photo:()=>recordSection('photo'),reminders,report,backup})[view];
+ const panel=({annual,plan,care,journal,activity:()=>recordSection('activity'),surprise:()=>section('只属于自己的惊喜','<p>这个入口新建的惊喜只对你可见；另一位家庭成员不会看到它的内容或提醒。</p>')+recordSection('activity',{filter:r=>r.private&&r.author_id===api.getUser()?.id}),expense:()=>stats()+recordSection('expense'),wish:wishPage,anniversary:()=>recordSection('anniversary'),photo:()=>recordSection('photo'),reminders,report,backup})[view];
  $('content').innerHTML=panel?panel():'';
+ if(wishSheetId&&!rendered.has(wishSheetId)&&!editSnapshot)clearWishSheet();
  drawInteraction(view);
 
 }
 function leave(){
  if((dirty||editSnapshot||interactionDirty)&&!confirm('放弃未保存的编辑？'))return false;
- dirty=false;editSnapshot=null;interactionDirty=false;return true;
+ dirty=false;editSnapshot=null;interactionDirty=false;clearWishSheet();return true;
 }
 function go(to,{quick=false,initial=null}={}){
  if(busy||!leave())return;
@@ -551,6 +641,29 @@ async function showPhoto(row){
  const img=document.createElement('img'),url=URL.createObjectURL(new Blob([buffer],{type}));
  urls.add(url);img.alt=row.data.title||'家庭照片';img.src=url;place.replaceChildren(img);
 }
+const wishDialog=$('wish-dialog');
+$('wish-close').innerHTML=glyph('close');
+$('wish-close').addEventListener('click',closeWishSheet);
+wishDialog.addEventListener('cancel',event=>{event.preventDefault();closeWishSheet();});
+wishDialog.addEventListener('click',event=>{
+ const b=event.target.closest('button');
+ if(b&&!busy&&view==='wish')wishClick(b);
+});
+wishDialog.addEventListener('input',event=>{if(event.target.closest('form'))dirty=true;});
+wishDialog.addEventListener('submit',async event=>{
+ event.preventDefault();
+ if(busy||view!=='wish')return;
+ const form=event.target,fields=new FormData(form),id=editSnapshot?.id;
+ const stamp=epoch;let ok=false;
+ await work(async()=>{
+   await saveForm(form,fields);
+   if(epoch!==stamp)return;
+   ok=true;
+   if(!id&&wishFilter==='done')wishFilter='pending';
+   clearWishSheet();
+ },'心愿已保存到云端。');
+ if(ok)wishFocus(id);
+});
 $('content').addEventListener('input',event=>{if(event.target.closest('form')&&event.target.type!=='file')dirty=true;});
 $('content').addEventListener('submit',event=>{
  event.preventDefault();
@@ -569,7 +682,14 @@ function jump(id){
  if(row.kind!=='anniversary')year=row.plan_year;if(row.plan_month)month=row.plan_month;
  view=row.kind==='activity'&&row.private?'surprise':({event:'care',activity:'activity',anniversary:'anniversary',expense:'expense',wish:'wish',photo:'photo',year:'annual',month:'plan'})[row.kind];
  if(!view)return;
+ if(view==='wish')wishFilter='all';
  quickKind='';render();
+ if(view==='wish'){
+   const trigger=[...$('content').querySelectorAll('[data-wish-more]')].find(b=>b.dataset.wishMore===id);
+   trigger?.scrollIntoView({block:'center',behavior:'auto'});trigger?.focus({preventScroll:true});
+   wishDetails(row);
+   return;
+ }
  const card=[...$('content').querySelectorAll('[data-record]')].find(el=>el.dataset.record===row.id);
  if(card)openCard(card);
  else $('feature-area').scrollIntoView({block:'start',behavior:motion()});
@@ -582,6 +702,7 @@ $('content').addEventListener('toggle',event=>{
 $('content').addEventListener('click',event=>{
  const b=event.target.closest('button');
  if(!b||busy)return;
+ if(view==='wish'&&wishClick(b))return;
  if(b.hasAttribute('data-cancel')){if(leave())render();return;}
  if(b.hasAttribute('data-notice-all')){
    void work(()=>api.markNotices(notices.map(n=>n.created_at).sort().at(-1)),'已标记为已读。');return;
