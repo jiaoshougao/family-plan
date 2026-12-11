@@ -1,4 +1,4 @@
-const CACHE='happiness-public-shell-v3';
+const CACHE='happiness-public-shell-v4';
 const assets=['./','./index.html','./style.css','./app.js','./api.js','./model.js','./config.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
 const allowed=new Set(assets.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(assets))));
