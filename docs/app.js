@@ -34,10 +34,10 @@ let busy=false,dirty=false,lastRead=0,editSnapshot=null,rendered=new Map(),urls=
 const familyRows=(y=year)=>rows.filter(r=>r.plan_year===y);
 const find=id=>rows.find(r=>r.id===id);
 const span=(x,name='span')=>'<'+name+'>'+e(x)+'</'+name+'>';
-function status(msg,bad=false){for(const id of ['status','feature-status']){$(id).textContent=msg;$(id).dataset.error=String(bad);}for(const k of ['wish','care'])if($(k+'-dialog').open){$(k+'-feedback').textContent=msg;$(k+'-feedback').dataset.error=String(bad);}}
+function status(msg,bad=false){for(const id of ['status','feature-status']){$(id).textContent=msg;$(id).dataset.error=String(bad);}for(const k of ['wish','care','entry'])if($(k+'-dialog').open){$(k+'-feedback').textContent=msg;$(k+'-feedback').dataset.error=String(bad);}}
 function revoke(){for(const url of urls)URL.revokeObjectURL(url);urls.clear();}
 function clear(){
-  disposeInteraction();interactionInitial=null;talkUpcoming=null;nextUpcomingRead=0;openCards.clear();journalFilter='all';wishFilter='all';careFilter='all';clearWishSheet();clearCareSheet();
+  disposeInteraction();interactionInitial=null;talkUpcoming=null;nextUpcomingRead=0;openCards.clear();journalFilter='all';wishFilter='all';careFilter='all';clearWishSheet();clearCareSheet();clearEntrySheet();recentFilter='all';
   epoch++;family=null;rows=[];notices=[];noticeUnread=0;noticeOK=false;$('notification-preferences').hidden=true;actors.clear();quickKind='';remindersOpened=0;busy=false;dirty=false;editSnapshot=null;rendered.clear();lastRead=0;revoke();
   $('app').hidden=true;$('landing').hidden=false;$('login').hidden=!api.configured;$('content').replaceChildren();$('home-overview').replaceChildren();$('feature-area').hidden=true;$('unbound-logout').hidden=!api.getUser();$('profile').hidden=true;$('profile-label').textContent='';$('header-reminders').hidden=true;$('reminder-badge').hidden=true;$('profile-panel').hidden=true;$('push-panel').hidden=true;$('profile-name').textContent='家庭成员';
   setupLink=null;$('initial-password').hidden=true;$('initial-password').reset();$('initial-email').textContent='';
@@ -67,7 +67,7 @@ async function sync({force=false,quiet=false}={}){
     const freshNotices=Boolean(inbox)&&(JSON.stringify(inbox.items)!==JSON.stringify(notices)||inbox.unread!==noticeUnread);
     if(inbox){notices=inbox.items;noticeUnread=inbox.unread;noticeOK=true;}else noticeOK=false;
     rows=remote;lastRead=Date.now();showSync();
-    if(force||((changed||freshNotices)&&!dirty&&!editSnapshot))render();
+    if(force||((changed||freshNotices)&&!dirty&&!editSnapshot&&!anySheet())){const anchor=anchorInfo();render();restoreAnchor(anchor);}
     else if(freshNotices)badge(reminderItems(rows));
     if(force||(!quiet&&changed))status(dirty?'已检查云端变化。保存时会检查编辑冲突。':'已同步。');
   }catch(err){if(stamp===epoch&&ticket===readSequence)status(err.message,true);}
@@ -82,7 +82,7 @@ async function enter(){
   actors=new Map(names.map(r=>[r.user_id,r.nickname]));
   const nickname=actors.get(api.getUser()?.id)||'家庭成员';
   remindersOpened=readReminderCursor();
-  family=f;if(reminderLaunch){view='reminders';markRemindersRead();}$('profile-name').textContent=nickname;$('profile-label').textContent=nickname;
+  family=f;if(reminderLaunch){view='reminders';markRemindersRead();}resetFrames();$('profile-name').textContent=nickname;$('profile-label').textContent=nickname;
   $('profile').setAttribute('aria-label','当前登录：'+nickname+'，打开我的');$('profile').hidden=false;
   $('header-reminders').hidden=false;$('landing').hidden=true;$('app').hidden=false;
   render();await sync({force:true});
@@ -130,7 +130,7 @@ const features=[
  ['activity','出游与惊喜','travel','blue','查旅行、约会与计划'],
  ['surprise','秘密惊喜','gift','gold','只对自己可见'],
  ['expense','幸福基金','wallet','mint','看看预算与支出'],
- ['plan','月度打卡','calendar','lilac','小小陪伴，慢慢积累'],
+ ['plan','月度计划与打卡','calendar','lilac','小小陪伴，慢慢积累'],
  ['photo','幸福相册','album','peach','收藏好时光'],
  ['wish','心愿清单','wish','candy','想一起做的事'],
  ['anniversary','生日与纪念日','anniversary','aqua','记得重要的日子'],
@@ -160,9 +160,16 @@ function badge(items){
 }
 const shortDate=d=>{const s=String(d||'').slice(0,10).split('-');return s.length===3?Number(s[1])+'月'+Number(s[2])+'日':'';};
 function dayDistance(from,to){return Math.round((Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000);}
-function directory(unread){
-  return '<section class="feature-directory" aria-labelledby="features-heading"><div class="heading-row"><div><p class="overline">LITTLE THINGS TOGETHER</p><h2 id="features-heading">一起把日子过好</h2></div><small>所有功能都在首页</small></div><nav id="home-shortcuts" class="home-shortcuts" aria-label="全部家庭功能">'+features.map(([id,label,icon,tone,hint],index)=>
-    '<button type="button" data-go="'+id+'" class="bento tone-'+tone+(index>7?' utility-tile':'')+'" aria-label="'+label+'" aria-controls="feature-area" aria-expanded="'+(view===id)+'"><span class="tile-icon">'+glyph(icon)+'</span><span class="tile-copy"><strong>'+label+(id==='reminders'&&unread?' <span class="tile-count" aria-hidden="true">'+(unread>9?'9+':unread)+'</span>':'')+'</strong><small>'+hint+'</small></span><span class="tile-arrow">'+glyph('arrow')+'</span></button>').join('')+'</nav></section>';
+const featureOrder=['wish','care','plan','activity','surprise','expense','photo','anniversary'];
+function shortcuts(ids,unread){
+ return ids.map(id=>{
+   const [,label,icon,tone]=features.find(f=>f[0]===id);
+   return '<button type="button" data-go="'+id+'" class="bento shortcut tone-'+tone+'" aria-label="'+label+'"><span class="tile-icon">'+glyph(icon)+'</span><strong>'+label+'</strong>'+(id==='reminders'&&unread?'<span class="tile-count">'+(unread>9?'9+':unread)+'</span>':'')+'<span class="shortcut-arrow" aria-hidden="true">›</span></button>';
+ }).join('');
+}
+function directory(unread,count,next){
+ const big=(id,icon,tone,label,sub)=>'<button type="button" data-go="'+id+'" class="overview-module tone-'+tone+'"><span class="tile-icon">'+glyph(icon)+'</span><strong>'+label+'</strong><small>'+sub+'</small><span class="shortcut-arrow" aria-hidden="true">›</span><span class="module-watermark" aria-hidden="true">'+glyph(icon)+'</span></button>';
+ return '<section class="feature-directory" aria-labelledby="features-heading"><div class="heading-row"><h2 id="features-heading">一起把日子过好</h2><small>常用入口</small></div><div class="overview-modules">'+big('next','calendar','lilac','接下来一起做',count?count+' 项近期与待办':'看计划、旅行与纪念日')+big('recent','report','candy','最近记录','回看日常变化')+'</div><nav id="home-shortcuts" class="home-shortcuts" aria-label="常用家庭功能">'+shortcuts(featureOrder,unread)+'</nav><div class="home-flow">'+next+'</div><div class="heading-row home-tools"><h2>家庭工具</h2></div><nav id="home-tools" class="home-shortcuts" aria-label="家庭工具">'+shortcuts(['reminders','report','backup','data'],unread)+'</nav></section>';
 }
 function welcome(){
   const hours=new Date().getHours();
@@ -174,7 +181,7 @@ function budgetBlock(b,y){
   const raw=b.budget?100*b.spent/b.budget:(b.spent?100:0);
   const used=Math.min(100,Math.max(0,raw));
   const percent=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:1}).format(raw)+'%';
-  return '<section class="fund-card" aria-labelledby="fund-title"><div class="fund-orbits" aria-hidden="true">'+glyph('heart')+'</div><div class="fund-top"><span class="fund-icon">'+glyph('wallet')+'</span><div><p class="overline">'+year+' · 幸福基金</p><h2 id="fund-title">年度剩余预算</h2></div></div><strong class="balance">'+fmt(b.left)+'</strong><div class="fund-breakdown"><span>总预算 <strong>'+fmt(b.budget)+'</strong></span><span>已消费 <strong>'+fmt(b.spent)+'</strong></span></div><div class="fund-meter"><progress aria-label="年度预算使用进度" value="'+used+'" max="100"></progress><span>已使用 '+percent+'</span></div>'+attribution(y)+'</section>';
+  return '<section class="fund-card" aria-labelledby="fund-title"><div class="fund-orbits" aria-hidden="true">'+glyph('heart')+'</div><div class="fund-top"><span class="fund-icon">'+glyph('wallet')+'</span><div><p class="overline">'+year+' · 幸福基金</p><h2 id="fund-title">年度剩余预算</h2></div></div><strong class="balance">'+fmt(b.left)+'</strong><div class="fund-breakdown"><span>总预算 <strong>'+fmt(b.budget)+'</strong></span><span>已消费 <strong>'+fmt(b.spent)+'</strong></span></div><div class="fund-meter"><progress aria-label="年度预算使用进度" value="'+used+'" max="100"></progress><span>已使用 '+percent+'</span></div><button type="button" class="fund-open" data-go="annual">年度计划 <span aria-hidden="true">›</span></button>'+attribution(y)+'</section>';
 }
 function snapshot(id,icon,tone,label,body){
   return '<button type="button" class="snapshot tone-'+tone+'" data-go="'+id+'"><span class="snapshot-label"><span class="tile-icon">'+glyph(icon)+'</span><strong>'+label+'</strong></span>'+body+'</button>';
@@ -187,23 +194,32 @@ function snapshots(planRow,count,date){
   const travel=trip?'<span class="snapshot-value">'+e(shortDate(trip.record_date))+'</span><small>'+e(trip.data.plan||trip.data.type)+'</small>':'<span class="snapshot-value compact">待安排</span><small>给下次出发留个日期</small>';
   const when=ann?dayDistance(date,ann.date):null;
   const anniv=ann?'<span class="snapshot-value">'+(when===0?'就是今天':when+' 天')+'</span><small>'+e(ann.r.data.title||ann.r.data.type)+' · '+e(shortDate(ann.date))+'</small>':'<span class="snapshot-value compact">待记录</span><small>添加生日或纪念日</small>';
-  return '<section aria-labelledby="snapshots-title"><div class="heading-row"><div><h2 id="snapshots-title">接下来一起做</h2></div><button type="button" class="ui-link" data-go="reminders">待办与消息 '+glyph('arrow')+'</button></div><div class="snapshot-grid">'
+  return '<section aria-labelledby="snapshots-title"><div class="heading-row"><div><h2 id="snapshots-title">近期安排</h2></div><button type="button" class="ui-link" data-go="reminders">待办与消息 '+glyph('arrow')+'</button></div><div class="snapshot-grid">'
    +snapshot('plan','calendar','lilac',month+'月计划','<span class="snapshot-value">'+n+'<span class="snapshot-denom"> / '+progress+' 项</span></span><progress aria-label="本月陪伴打卡进度" value="'+n+'" max="'+progress+'"></progress><small>'+e(m.data.text||'还没有安排')+'</small>')
    +snapshot('activity','travel','blue','近期旅行',travel)
    +snapshot('reminders','bell','rose','待办提醒','<span class="snapshot-value">'+count+'<span class="snapshot-denom"> 项</span></span><small>'+(count?'活动、纪念日与待跟进':'最近没有需要跟进的事项')+'</small>')
    +snapshot('anniversary','anniversary','aqua','纪念日倒计时',anniv)+'</div></section>';
 }
-function feed(){
-  const events=rows.filter(r=>(!r.private||r.author_id===api.getUser()?.id)&&moduleByKind[r.kind]&&r.updated_at)
-    .sort((a,b)=>(Date.parse(b.updated_at)||0)-(Date.parse(a.updated_at)||0)).slice(0,3);
-  const item=r=>{
-    const [message,icon,tone]=r.private?['更新了自己的秘密惊喜','lock','gold']:moduleByKind[r.kind];
-    const actor=actors.get(r.last_editor_id||r.author_id)||'家庭成员';
-    const stamp=new Date(r.updated_at);
-    const title=r.private?message:(conf[r.kind]&&r.kind!=='event'?recordTitle(r):message);
-    return '<li><button type="button" data-jump="'+e(r.id)+'" class="feed-item tone-'+tone+'"><span class="tile-icon">'+glyph(icon)+'</span><span class="feed-copy"><strong>'+e(title)+'</strong><small>'+e(actor)+' · '+e(Number.isNaN(+stamp)?'':shortDate(today(stamp)))+'</small></span>'+(r.private?'<span class="log-tag">仅自己</span>':r.kind==='expense'?'<span class="log-tag">'+fmt(r.amount_cents)+'</span>':glyph('arrow'))+'</button></li>';
-  };
-  return '<section class="feed-card" aria-labelledby="feed-title"><div class="heading-row"><h2 id="feed-title">最近记录</h2><button type="button" class="ui-link" data-go="journal">看全部 '+glyph('arrow')+'</button></div>'+(events.length?'<ul>'+events.map(item).join('')+'</ul>':'<p class="muted">有新的计划或记录时，会出现在这里。</p>')+'</section>';
+const recentLabels={all:'全部',activity:'出游与惊喜',month:'计划与打卡',event:'沟通',wish:'心愿',expense:'支出',photo:'相册',anniversary:'纪念日',year:'年度计划'};
+let recentFilter='all';
+function recent(){
+ const events=rows.filter(r=>rowVisible(r)&&Object.hasOwn(moduleByKind,r.kind)&&r.updated_at&&(recentFilter==='all'||recentFilter===r.kind))
+   .sort((a,b)=>(Date.parse(b.updated_at)||0)-(Date.parse(a.updated_at)||0)||a.id.localeCompare(b.id)).slice(0,50);
+ const item=r=>{
+   const [message,icon,tone]=r.private?['更新了自己的秘密惊喜','lock','gold']:moduleByKind[r.kind];
+   const actor=actors.get(r.last_editor_id||r.author_id)||'家庭成员';
+   const stamp=new Date(r.updated_at);
+   const title=r.private?message:(conf[r.kind]&&r.kind!=='event'?recordTitle(r):message);
+   return '<li><button type="button" data-jump="'+e(r.id)+'" class="feed-item tone-'+tone+'"><span class="tile-icon">'+glyph(icon)+'</span><span class="feed-copy"><strong>'+e(title)+'</strong><small>'+e(actor)+' · '+e(Number.isNaN(+stamp)?'':today(stamp))+'</small></span>'+(r.private?'<span class="log-tag">仅自己</span>':glyph('arrow'))+'</button></li>';
+ };
+ const filters=Object.entries(recentLabels).map(([k,l])=>'<button type="button" class="quiet" data-recent-filter="'+k+'" aria-pressed="'+(recentFilter===k)+'">'+l+'</button>').join('');
+ return '<section class="feed-card recent-view" aria-label="最近记录"><div class="heading-row"><p class="muted">按更新时间显示，不受预算年份影响。</p><button type="button" class="ui-link" data-go="journal">按年查历史 ›</button></div><div class="log-filters" role="group" aria-label="记录分类">'+filters+'</div>'+(events.length?'<ul>'+events.map(item).join('')+'</ul>':'<p class="muted">还没有这类记录。</p>')+'</section>';
+}
+function nextView(){
+ const items=reminderItems(rows);
+ const upcoming=items.map(({row,day,label,overdue})=>'<li class="reminder-item"><div><div class="reminder-meta">'+e(day)+' · '+e(label)+(overdue?' <span class="tag overdue">已到期</span>':'')+(row.private?' <span class="tag">仅自己可见</span>':'')+'</div><strong>'+e(row.private?'自己的秘密惊喜':row.kind==='event'?'有一件沟通记录待跟进':row.data?.title||row.data?.plan||label)+'</strong></div><button type="button" class="quiet" data-jump="'+e(row.id)+'">查看</button></li>').join('');
+ const inter=interactionPreview();
+ return snapshots(find(monthId(year,month)),items.length,today())+section('本周与待跟进',(upcoming?'<ul class="list reminder-list">'+upcoming+'</ul>':'<p class="muted">接下来 7 天还没有到期的事项。</p>')+'<div class="actions"><button type="button" data-quick="activity">安排新活动</button><button type="button" class="quiet" data-go="'+(inter.unread?'reminders':'talk')+'">'+e(inter.text||'查看每周谈心')+'</button></div>');
 }
 function interactionPreview(){
   const notice=notices.find(n=>!n.read_at&&(n.category==='mood'||n.category==='talk'));
@@ -218,8 +234,8 @@ function interactionPreview(){
 function home(){
   const y=find(yearId(year)), b=metrics(rows,year,month), items=reminderItems(rows), unread=badge(items), interaction=interactionPreview();
   return '<div class="dashboard-top">'+welcome()+budgetBlock(b,y)+'</div>'
-    +'<div class="quick-actions" aria-label="快速操作"><button type="button" class="tone-mint" data-quick="expense"><span class="tile-icon">'+glyph('plus')+'</span><span>记一笔支出</span></button><button type="button" class="tone-rose" data-quick="activity"><span class="tile-icon">'+glyph('heart')+'</span><span>安排约会</span></button></div>'
-    +'<div class="home-flow">'+snapshots(find(monthId(year,month)),items.length,today())+interactiveHome(interaction.text,view,interaction.unread)+feed()+'</div>'+directory(unread);
+    +directory(unread,items.length,interactiveHome(interaction.text,view,interaction.unread))
+    +'<div class="quick-actions" aria-label="快速操作"><button type="button" class="tone-mint" data-quick="expense"><span class="tile-icon">'+glyph('plus')+'</span><span>记一笔支出</span></button><button type="button" class="tone-rose" data-quick="activity"><span class="tile-icon">'+glyph('heart')+'</span><span>安排约会</span></button></div>';
 }
 function input(name,label,type,val,req=false,options=[]){
   const staticLabel=e(label);
@@ -249,7 +265,7 @@ function recordForm(kind){
   const vals={record_date:defaultDate(),date:defaultDate(),amount:0,...(kind==='activity'&&view==='surprise'?{type:'日常小惊喜',private:true}:quickKind===kind&&kind==='activity'?{type:'夫妻约会'}:{}),...row?.data};
   if(row){vals.record_date=row.record_date;vals.amount=row.amount_cents/100;vals.private=row.private;}
   const fields=spec.fields.filter(([n])=>!(n==='private'&&view==='surprise')).filter(([n])=>!(row&&(n==='photo'||(n==='private'&&row.author_id!==api.getUser()?.id))));
-  const form='<form data-form="'+kind+'"><h3>'+e(row?'编辑记录':spec.heading)+'</h3><div class="fields">'+fields.map(([n,l,t,r,o])=>input(n,l,t,vals[n],r,o)).join('')+'</div><div class="actions"><button>'+(row?'保存修改':'保存')+'</button>'+(row?'<button type="button" class="quiet" data-cancel>取消编辑</button>':'')+'</div></form>';
+  const form='<form data-form="'+kind+'"><h3>'+e(row?'编辑记录':spec.heading)+'</h3><div class="fields">'+fields.map(([n,l,t,r,o])=>input(n,l,t,vals[n],r,o)).join('')+'</div><div class="actions"><button>'+(row?'保存修改':'保存')+'</button>'+'<button type="button" class="quiet" data-cancel>取消</button>'+'</div></form>';
   return form;
 }
 function details(r){
@@ -311,7 +327,7 @@ function journal(){
 }
 function recordSection(kind,{form=true,filter=()=>true}={}){
  const arr=(kind==='anniversary'?rows:familyRows()).filter(r=>r.kind===kind&&rowVisible(r)&&filter(r));
- return section(conf[kind].title,(form?recordForm(kind):'')+groupedCards(arr,true));
+ return section(conf[kind].title,(form?'<div class="entry-actions"><button type="button" data-entry-new="'+kind+'">'+glyph('plus')+e(conf[kind].heading)+'</button></div>':'')+groupedCards(arr,true));
 }
 const wishArt='<svg class="wish-art" viewBox="0 0 160 154" aria-hidden="true"><ellipse cx="99" cy="125" rx="49" ry="7" class="shadow" opacity=".30"/><g transform="rotate(14 113 69)"><rect x="79" y="27" width="68" height="90" rx="5" class="shadow" opacity=".5"/><rect x="77" y="23" width="68" height="90" rx="5" fill="#ff99ba" stroke="#b5426a" stroke-width="1.5"/><path d="M99 51h25m-25 9h21m-19 11h24m-29 8h22" class="fine" opacity=".64"/></g><g transform="rotate(-13 83 74)"><rect x="49" y="28" width="73" height="96" rx="6" class="shadow"/><rect x="44" y="24" width="73" height="96" rx="6" class="st"/><rect x="53" y="34" width="55" height="59" rx="4" fill="#ffd8e6" stroke="#f3b4cb"/><path d="M81 78C49 59 69 48 81 60c12-12 32-1 0 18Z" fill="#ff83a7" stroke="#ad3962"/><path d="M60 106h45" class="fine" opacity=".35"/></g><path d="M27 33v17m-8-8h16m111 69v16m-8-8h16M118 9v14m-7-7h14" stroke="#b5406a" stroke-width="1.7"/></svg>';
 const wishFilters={all:'全部',pending:'待实现',done:'已实现'};
@@ -319,17 +335,17 @@ const wishActions=(mode,id,txt,classes='')=>'<button type="button" class="'+clas
 function wishMeta(r){
  const actor=actors.get(r.author_id)||'家庭成员';
  const dt=recordDay(r);
- return e(actor)+' 写下'+(dt?' · '+e(shortDate(dt))+(r.rev>1?' 更新':''):'');
+ return e(actor)+' 写下'+(dt?' · '+(r.rev>1&&!r.record_date?'更新于 ':'')+e(dt):'');
 }
 function wishPage(){
- const list=familyRows().filter(r=>r.kind==='wish'&&rowVisible(r)).sort((a,b)=>(Date.parse(b.updated_at)||0)-(Date.parse(a.updated_at)||0));
+ const list=rows.filter(r=>r.kind==='wish'&&rowVisible(r)).sort((a,b)=>(Date.parse(b.updated_at)||0)-(Date.parse(a.updated_at)||0));
  const pending=list.filter(r=>!r.data.done), done=list.filter(r=>r.data.done);
  const filters=Object.entries(wishFilters).map(([key,label])=>'<button type="button" data-wish-filter="'+key+'" aria-pressed="'+(wishFilter===key)+'">'+label+'</button>').join('');
  const band=(items,complete)=>{
    const blocks=items.map(r=>'<article class="wish-tile'+(complete?' wish-done':'')+'" data-record="'+e(r.id)+'"><span class="wish-mark">'+glyph(complete?'check':'wish')+'</span><div class="wish-copy"><h3>'+e(r.data.title||'心愿')+'</h3>'+(!complete&&r.data.note?'<p class="wish-note">'+e(r.data.note)+'</p>':'')+'<p class="wish-meta">'+wishMeta(r)+'</p></div><div class="wish-controls">'+(complete?'':'<button type="button" class="wish-fulfill" data-wish-fulfill="'+e(r.id)+'" aria-label="实现：'+e(r.data.title||'心愿')+'">'+glyph('check')+'<span>实现</span></button>')+'<button type="button" class="wish-more" data-wish-more="'+e(r.id)+'" aria-label="查看详情和操作：'+e(r.data.title||'心愿')+'">'+glyph('dots')+'</button></div></article>').join('');
    return '<section class="wish-band'+(complete?' done-band':'')+'" aria-labelledby="wish-'+(complete?'done':'pending')+'"><div class="wish-band-head"><h3 id="wish-'+(complete?'done':'pending')+'">'+(complete?'已经实现':'还想一起做')+'</h3><small>'+items.length+' 个心愿</small></div>'+(blocks||'<p class="wish-empty">'+(complete?'还没有已实现的心愿。':'没有待实现的心愿。可以写一个新的。')+'</p>')+'</section>';
  };
- return '<div class="wish-page"><section class="wish-hero" aria-labelledby="wish-hero-title"><p class="wish-kicker">'+e(year)+' · 我们的小小愿望</p><h2 id="wish-hero-title">心愿清单</h2><p class="wish-promise">把想一起做的事，慢慢变成回忆。</p>'+wishArt+'<div class="wish-hero-actions"><div class="wish-counts"><span>'+pending.length+' 个待实现</span><span>'+done.length+' 个已实现</span></div><button type="button" data-wish-new class="wish-primary">'+glyph('plus')+'写个心愿</button></div></section><div class="wish-filters" role="group" aria-label="筛选心愿">'+filters+'</div>'+(wishFilter!=='done'?band(pending,false):'')+(wishFilter!=='pending'?band(done,true):'')+'</div>';
+ return '<div class="wish-page"><section class="wish-hero" aria-labelledby="wish-hero-title"><p class="wish-kicker">我们的小小愿望</p><h2 id="wish-hero-title">心愿清单</h2><p class="wish-promise">不分年份，想一起做的事都留在这里。</p>'+wishArt+'<div class="wish-hero-actions"><div class="wish-counts"><span>'+pending.length+' 个待实现</span><span>'+done.length+' 个已实现</span></div><button type="button" data-wish-new class="wish-primary">'+glyph('plus')+'写个心愿</button></div></section><div class="wish-filters" role="group" aria-label="筛选心愿">'+filters+'</div>'+(wishFilter!=='done'?band(pending,false):'')+(wishFilter!=='pending'?band(done,true):'')+'</div>';
 }
 function clearWishSheet(){
  const sheet=$('wish-dialog');
@@ -341,7 +357,7 @@ function clearWishSheet(){
 }
 function closeWishSheet(){
  if(busy||(dirty&&!confirm('放弃未保存的编辑？')))return;
- dirty=false;editSnapshot=null;clearWishSheet();
+ const spot=sheetAnchor;dirty=false;editSnapshot=null;clearWishSheet();retireSheet();restoreAnchor(spot,true);
 }
 function showWishSheet(title,markup,id=null){
  const sheet=$('wish-dialog');
@@ -349,7 +365,7 @@ function showWishSheet(title,markup,id=null){
  $('wish-dialog-title').textContent=title;
  $('wish-dialog-main').innerHTML=markup;
  $('wish-feedback').textContent='';
- if(!sheet.open)sheet.showModal();
+ if(!sheet.open){sheetAnchor=anchorInfo();pushSheet();sheet.showModal();}
 }
 function wishDetails(r){
  const statusText=r.data.done?'已实现':'待实现',id=r.id;
@@ -375,7 +391,7 @@ async function wishMutate(row,operation){
    if(operation==='delete'){await api.remove(row);rows=rows.filter(r=>r.id!==row.id);}
    else put(await api.edit(row,{data:{...row.data,done:operation==='fulfill'}}));
    if(epoch!==stamp)return;
-   ok=true;clearWishSheet();
+   ok=true;if($('wish-dialog').open){clearWishSheet();retireSheet();}
  },message);
  if(ok)wishFocus(row.id);
 }
@@ -389,7 +405,7 @@ function wishClick(b){
    const id=b.getAttribute('data-wish-'+mode);
    if(!id)continue;
    const r=rendered.get(id);
-   if(!r||r.kind!=='wish'||r.plan_year!==year||!rowVisible(r))return true;
+   if(!r||r.kind!=='wish'||!rowVisible(r))return true;
    if(mode==='more'||mode==='back')wishDetails(r);
    else if(mode==='edit')wishForm(r);
    else if(mode==='delete'){
@@ -433,12 +449,12 @@ function clearCareSheet(){
 }
 function closeCareSheet(){
  if(busy||(dirty&&!confirm('放弃未保存的编辑？')))return;
- dirty=false;editSnapshot=null;clearCareSheet();
+ const spot=sheetAnchor;dirty=false;editSnapshot=null;clearCareSheet();retireSheet();restoreAnchor(spot,true);
 }
 function showCareSheet(title,markup,row=null){
  careSnapshot=row;
  $('care-dialog-title').textContent=title;$('care-dialog-main').innerHTML=markup;$('care-feedback').textContent='';
- if(!$('care-dialog').open)$('care-dialog').showModal();
+ if(!$('care-dialog').open){sheetAnchor=anchorInfo();pushSheet();$('care-dialog').showModal();}
  $('care-dialog-title').focus({preventScroll:true});
 }
 function careDetails(r){
@@ -466,7 +482,7 @@ async function careMutation(row,mode){
    if(mode==='delete'){await api.remove(row);if(epoch===stamp)rows=rows.filter(r=>r.id!==row.id);}
    else put(await api.edit(row,{data:{...row.data,done:false}}));
    if(epoch!==stamp)return;
-   ok=true;clearCareSheet();
+   ok=true;if($('care-dialog').open){clearCareSheet();retireSheet();}
  },mode==='delete'?'已删除沟通记录。':'已恢复为待跟进。');
  if(ok)careFocus(row.id);
 }
@@ -541,7 +557,7 @@ function rootView(){
  if(['annual','plan','activity','surprise'].includes(view))return 'reminders';
  if(Object.hasOwn(interactionLoaders,view))return 'home';
  if(view==='data')return 'data';
- if(view==='reminders')return 'reminders';
+ if(view==='reminders'||view==='next')return 'reminders';
  return view==='home'?'home':'journal';
 }
 function disposeInteraction(){
@@ -585,53 +601,132 @@ function render(){
  if(startPush){void refreshPush();void refreshPreferences();}
  if(view!=='data'){$('account-panel').hidden=true;$('change-password').reset();}
  rendered=new Map(rows.map(x=>[x.id,x]));
- const item=features.find(([id])=>id===view)|| (view==='journal'?['journal','幸福记录']:null)|| (Object.hasOwn(interactionTitles,view)?[view,interactionTitles[view]]:null);
- $('home-overview').innerHTML=home();
+ const item=features.find(([id])=>id===view)|| (Object.hasOwn(extraViews,view)?[view,extraViews[view]]:null)|| (Object.hasOwn(interactionTitles,view)?[view,interactionTitles[view]]:null);
+ $('home-overview').hidden=view!=='home';
+ if(view==='home')$('home-overview').innerHTML=home(); else { $('home-overview').replaceChildren(); badge(reminderItems(rows)); }
  document.body.dataset.panel=view;
  $('feature-area').hidden=!item;
  if(item)$('feature-title').textContent=item[1];
- const panel=({annual,plan,care,journal,activity:()=>recordSection('activity'),surprise:()=>section('只属于自己的惊喜','<p>这个入口新建的惊喜只对你可见；另一位家庭成员不会看到它的内容或提醒。</p>')+recordSection('activity',{filter:r=>r.private&&r.author_id===api.getUser()?.id}),expense:()=>stats()+recordSection('expense'),wish:wishPage,anniversary:()=>recordSection('anniversary'),photo:()=>recordSection('photo'),reminders,report,backup})[view];
+ $('close-feature').textContent=navFrames.get(navFrames.get(navKey)?.parent)?.view==='home'||!navFrames.get(navKey)?.parent?'‹ 返回首页':'‹ 返回上一页';
+ const panel=({annual,plan,care,journal,recent,next:nextView,activity:()=>recordSection('activity'),surprise:()=>section('只属于自己的惊喜','<p>这个入口新建的惊喜只对你可见；另一位家庭成员不会看到它的内容或提醒。</p>')+recordSection('activity',{filter:r=>r.private&&r.author_id===api.getUser()?.id}),expense:()=>stats()+recordSection('expense'),wish:wishPage,anniversary:()=>recordSection('anniversary'),photo:()=>recordSection('photo'),reminders,report,backup})[view];
  $('content').innerHTML=panel?panel():'';
  if(wishSheetId&&!rendered.has(wishSheetId)&&!editSnapshot)clearWishSheet();
  if(careSnapshot&&!rendered.has(careSnapshot.id)&&!editSnapshot&&!dirty)clearCareSheet();
  drawInteraction(view);
 
 }
+const extraViews={journal:'幸福记录',next:'接下来一起做',recent:'最近记录'};
+const anchorSelectors='[data-record],[data-jump],[data-notice],[data-go],[data-quick],[data-entry-new]';
+const anchorAttrs=['record','jump','notice','go','quick','entryNew'];
+let navRun=0,navKey=0,navSequence=0;
+const navFrames=new Map();
+function pageScope(){return $(view==='home'?'home-overview':'feature-area');}
+function anchorInfo(){
+ const active=document.activeElement?.closest(anchorSelectors);
+ const scope=pageScope();
+ const anchor=active&&scope.contains(active)?active:[...scope.querySelectorAll(anchorSelectors)].find(node=>{
+   const r=node.getBoundingClientRect();return r.height>0&&r.top>=55&&r.top<innerHeight-55;
+ });
+ if(!anchor)return {y:scrollY};
+ const key=anchorAttrs.find(k=>anchor.dataset[k]!==undefined);
+ return {y:scrollY,key,value:anchor.dataset[key],top:anchor.getBoundingClientRect().top};
+}
+function restoreAnchor(a,focus=false){
+ if(!a)return;
+ const scope=pageScope();
+ const node=a.key?[...scope.querySelectorAll(anchorSelectors)].find(n=>n.dataset[a.key]===a.value&&n.getBoundingClientRect().height):null;
+ window.scrollTo({top:node?scrollY+node.getBoundingClientRect().top-a.top:a.y,behavior:'instant'});
+ if(focus)(node?.matches('button')?node:node?.querySelector('summary,button')||scope.querySelector('[aria-pressed=true],h2[tabindex]'))?.focus({preventScroll:true});
+}
+function rememberFrame(){
+ const frame=navFrames.get(navKey);if(!frame)return;
+ Object.assign(frame,{view,year,month,journalFilter,wishFilter,careFilter,recentFilter,anchor:anchorInfo()});
+}
+function navState(sheet=false){return {familyNav:navRun,key:navKey,sheet};}
+function resetFrames(){
+ history.scrollRestoration='manual';navRun++;navKey=++navSequence;navFrames.clear();navFrames.set(navKey,{parent:0});
+ rememberFrame();history.replaceState(navState(),'');
+}
+function pushFrame(){
+ const parent=navKey;navKey=++navSequence;navFrames.set(navKey,{parent});
+ rememberFrame();history.pushState(navState(),'');
+}
+function pushSheet(){if(!history.state?.sheet&&history.state?.familyNav===navRun)history.pushState(navState(true),'');}
+function retireSheet(){if(history.state?.sheet&&history.state?.familyNav===navRun)history.back();}
+function anySheet(){return ['wish','care','entry'].some(k=>$(k+'-dialog').open);}
+function captureAndLeave(){rememberFrame();return leave();}
+window.addEventListener('popstate',event=>{
+ if(!family)return;
+ const to=event.state;
+ if(to?.familyNav!==navRun||!navFrames.has(to.key))return;
+ if(to.key===navKey){
+   if(!to.sheet&&anySheet()){
+     if(busy||(dirty&&!confirm('放弃未保存的编辑？'))){history.forward();return;}
+     const spot=sheetAnchor;dirty=false;editSnapshot=null;clearWishSheet();clearCareSheet();clearEntrySheet();restoreAnchor(spot,true);
+   }else if(to.sheet&&!anySheet())history.replaceState(navState(),'');
+   return;
+ }
+ if(!captureAndLeave()){if(to.key<navKey)history.forward();else history.back();return;}
+ navKey=to.key;
+ const f=navFrames.get(navKey);
+ ({view,year,month,journalFilter,wishFilter,careFilter,recentFilter}=f);
+ quickKind='';render();restoreAnchor(f.anchor,true);
+ if(to.sheet)history.replaceState(navState(),'');
+});
+let sheetAnchor=null,entryKind='';
+function openEntrySheet(kind,row=null){
+ if(!$('entry-dialog').open){sheetAnchor=anchorInfo();pushSheet();}
+ entryKind=kind;editSnapshot=row;dirty=false;
+ $('entry-dialog-title').textContent=row?'编辑记录':conf[kind].heading;
+ $('entry-feedback').textContent='';$('entry-dialog-main').innerHTML=recordForm(kind);
+ $('entry-dialog').showModal();$('entry-dialog-title').focus({preventScroll:true});
+}
+function clearEntrySheet(){
+ if($('entry-dialog').open)$('entry-dialog').close();
+ $('entry-dialog-title').textContent='';$('entry-feedback').textContent='';$('entry-dialog-main').replaceChildren();entryKind='';
+}
+function closeEntrySheet(){
+ if(busy||(dirty&&!confirm('放弃未保存的编辑？')))return;
+ const spot=sheetAnchor;
+ dirty=false;editSnapshot=null;clearEntrySheet();retireSheet();restoreAnchor(spot,true);
+}
 function leave(){
  if((dirty||editSnapshot||interactionDirty)&&!confirm('放弃未保存的编辑？'))return false;
- dirty=false;editSnapshot=null;interactionDirty=false;clearWishSheet();clearCareSheet();return true;
+ dirty=false;editSnapshot=null;interactionDirty=false;clearWishSheet();clearCareSheet();clearEntrySheet();return true;
 }
-function go(to,{quick=false,initial=null}={}){
- if(busy||!leave())return;
+function go(to,{quick=false,initial=null,newMonth=null}={}){
+ if(busy||!captureAndLeave())return;
+ const previous=view;if(newMonth)month=newMonth;
  const linked=to==='activity'&&initial?.entryId?find(initial.entryId):null;
+ if(linked&&!rowVisible(linked))return;
  if(linked){
    year=linked.plan_year;
    to=linked.private?'surprise':'activity';
    initial=null;
  }
  if(initial&&activeInteraction?.name===to)disposeInteraction();
- interactionInitial=initial;view=to;quickKind=quick?to:'';if(to==='reminders')markRemindersRead();render();
+ interactionInitial=initial;view=to;quickKind=quick?to:'';if(to==='reminders')markRemindersRead();if(previous!==to||linked||newMonth)pushFrame();render();
  if(linked){
    const card=[...$('content').querySelectorAll('[data-record]')].find(el=>el.dataset.record===linked.id);
    if(card){openCard(card);return;}
  }
- const target=quick?$('content').querySelector('form[data-form="'+to+'"]'):null;
- if(target){target.scrollIntoView({block:'start',behavior:motion()});target.querySelector(to==='expense'?'[name=amount]':'[name=plan]')?.focus({preventScroll:true});}
- else if(to==='home')window.scrollTo({top:0,behavior:motion()});
+ if(to==='home')window.scrollTo({top:0,behavior:'instant'});
  else {
-   $('feature-area').scrollIntoView({block:'start',behavior:motion()});
+   $('feature-area').scrollIntoView({block:'start',behavior:'instant'});
    $('feature-title').focus({preventScroll:true});
  }
+ if(quick&&to==='care')careForm();else if(quick&&conf[to])openEntrySheet(to);
+
 }
 async function work(task,msg,{refresh=true}={}){
  if(busy)return;busy=true;readSequence++;
- const stamp=epoch;
+ const stamp=epoch,at=navKey,anchor=anySheet()?sheetAnchor:anchorInfo();
  document.querySelectorAll('#app button,#app select').forEach(x=>x.disabled=true);
  status('正在处理…');
  try{
   const result=await task();
   if(stamp!==epoch)return;
-  if(refresh){busy=false;dirty=false;editSnapshot=null;quickKind='';render();await sync({force:true,quiet:true});}
+  if(refresh){busy=false;dirty=false;editSnapshot=null;quickKind='';render();await sync({force:true,quiet:true});if(at===navKey)restoreAnchor(anchor,true);}
   if(stamp===epoch)status(result||msg);
  }catch(err){if(stamp===epoch)status(err.message||'操作失败。',true);}
  finally{if(stamp===epoch){busy=false;document.querySelectorAll('#app button,#app select').forEach(x=>x.disabled=false);}}
@@ -753,7 +848,7 @@ careDialog.addEventListener('submit',async event=>{
    else await saveForm(form,fields);
    if(epoch!==stamp)return;
    if(!row&&careFilter==='done')careFilter='todo';
-   ok=true;clearCareSheet();
+   ok=true;if($('care-dialog').open){clearCareSheet();retireSheet();}
  },mode==='entry'?'沟通记录已保存。':resolved?'已标为已解决。':'跟进已保存。');
  if(ok)careFocus(row?.id);
 });
@@ -776,9 +871,21 @@ wishDialog.addEventListener('submit',async event=>{
    if(epoch!==stamp)return;
    ok=true;
    if(!id&&wishFilter==='done')wishFilter='pending';
-   clearWishSheet();
+   clearWishSheet();retireSheet();
  },'心愿已保存到云端。');
  if(ok)wishFocus(id);
+});
+const entryDialog=$('entry-dialog');
+$('entry-close').innerHTML=glyph('close');
+$('entry-close').addEventListener('click',closeEntrySheet);
+entryDialog.addEventListener('cancel',event=>{event.preventDefault();closeEntrySheet();});
+entryDialog.addEventListener('click',event=>{if(event.target.closest('[data-cancel]'))closeEntrySheet();});
+entryDialog.addEventListener('input',event=>{if(event.target.closest('form'))dirty=true;});
+entryDialog.addEventListener('change',event=>{if(event.target.matches('input[type=file]'))dirty=true;});
+entryDialog.addEventListener('submit',event=>{
+ event.preventDefault();if(busy||!entryKind)return;
+ const form=event.target,fields=new FormData(form),stamp=epoch;
+ void work(async()=>{await saveForm(form,fields);if(epoch===stamp){clearEntrySheet();retireSheet();}},'已保存到云端。');
 });
 $('content').addEventListener('input',event=>{if(event.target.closest('form')&&event.target.type!=='file')dirty=true;});
 $('content').addEventListener('submit',event=>{
@@ -794,13 +901,13 @@ function openCard(card){
 }
 function jump(id){
  const row=rendered.get(id);
- if(!row||!rowVisible(row)||busy||!leave())return;
- if(row.kind!=='anniversary')year=row.plan_year;if(row.plan_month)month=row.plan_month;
+ if(!row||!rowVisible(row)||busy||!captureAndLeave())return;
+ if(!['anniversary','wish'].includes(row.kind))year=row.plan_year;if(row.plan_month)month=row.plan_month;
  view=row.kind==='activity'&&row.private?'surprise':({event:'care',activity:'activity',anniversary:'anniversary',expense:'expense',wish:'wish',photo:'photo',year:'annual',month:'plan'})[row.kind];
  if(!view)return;
  if(view==='wish')wishFilter='all';
  if(view==='care')careFilter='all';
- quickKind='';render();
+ quickKind='';pushFrame();render();
  if(view==='care'){
    const trigger=[...$('content').querySelectorAll('[data-care-detail]')].find(b=>b.dataset.careDetail===id);
    trigger?.scrollIntoView({block:'center',behavior:'auto'});trigger?.focus({preventScroll:true});
@@ -824,15 +931,17 @@ $('content').addEventListener('toggle',event=>{
 $('content').addEventListener('click',event=>{
  const b=event.target.closest('button');
  if(!b||busy)return;
+ if(view==='recent'&&Object.hasOwn(recentLabels,b.dataset.recentFilter)){recentFilter=b.dataset.recentFilter;$('content').innerHTML=recent();$('content').querySelector('[data-recent-filter][aria-pressed=true]')?.focus({preventScroll:true});return;}
  if(view==='wish'&&wishClick(b))return;
  if(view==='care'&&careClick(b))return;
+ if(b.dataset.entryNew&&conf[b.dataset.entryNew]){openEntrySheet(b.dataset.entryNew);return;}
  if(b.hasAttribute('data-cancel')){if(leave())render();return;}
  if(b.hasAttribute('data-notice-all')){
    void work(()=>api.markNotices(notices.map(n=>n.created_at).sort().at(-1)),'已标记为已读。');return;
  }
  if(b.dataset.notice){
    const n=notices.find(x=>x.id===b.dataset.notice);
-   if(!n||!leave())return;
+   if(!n)return;
    if(!n.read_at)void api.markNotice(n.id).then(()=>sync({quiet:true})).catch(()=>status('无法标记已读，请重试。',true));
    if(n.entry_id&&rendered.has(n.entry_id))b.dataset.jump=n.entry_id;
    else{if(n.verb!=='removed'){go(noticeView[n.category]||'reminders',{initial:['mood','talk'].includes(n.category)?n.entry_id:null});}return;}
@@ -846,7 +955,7 @@ $('content').addEventListener('click',event=>{
  }
  if(b.dataset.quick){go(b.dataset.quick,{quick:true});return;}
  if(b.dataset.go){go(b.dataset.go);return;}
- if(b.dataset.month){if(leave()){month=Number(b.dataset.month);go('plan');}return;}
+ if(b.dataset.month){go('plan',{newMonth:Number(b.dataset.month)});return;}
  if(b.hasAttribute('data-print')){window.print();return;}
  if(b.hasAttribute('data-export')){
    if(confirm('备份包含私人数据，只应保存在你信任的设备。继续导出？'))void work(()=>exportFile(b.dataset.export==='full'),'已生成备份文件。',{refresh:false});
@@ -854,7 +963,7 @@ $('content').addEventListener('click',event=>{
  }
  const row=rendered.get(b.dataset.id);
  if(!row)return;
- if(b.dataset.action==='edit'){if(leave()){editSnapshot=row;render();$('content').querySelector('form[data-form="'+row.kind+'"]')?.scrollIntoView({behavior:motion()});}return;}
+ if(b.dataset.action==='edit'){if(leave())openEntrySheet(row.kind,row);return;}
  if(b.dataset.action==='photo'){void work(()=>showPhoto(row),'照片已加载。',{refresh:false});return;}
  if(dirty||editSnapshot){status('请先保存或取消当前编辑。',true);return;}
  if(b.dataset.action==='share'&&row.private&&row.author_id===api.getUser()?.id){
@@ -879,11 +988,8 @@ $('home-overview').addEventListener('click',event=>{
 });
 $('close-feature').addEventListener('click',()=>{
  if(busy)return;
- const previous=view;
- if(!leave())return;
- view='home';quickKind='';render();
- const tile=$('home-overview').querySelector('[data-go="'+previous+'"]');
- tile?.scrollIntoView({block:'center',behavior:motion()});tile?.focus({preventScroll:true});
+ if(navFrames.get(navKey)?.parent){history.back();return;}
+ go('home');
 });
 $('profile').addEventListener('click',()=>go('data'));
 $('header-reminders').addEventListener('click',()=>go('reminders'));
