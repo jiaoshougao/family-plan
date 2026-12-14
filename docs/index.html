@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head>
-<meta charset="utf-8"><meta name="family-plan-release" content="20261214-fund1">
+<meta charset="utf-8"><meta name="family-plan-release" content="20261214-nav1">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#F8F7FF">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -9,7 +9,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'; worker-src 'self'">
 <title>我们的幸福计划</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="./icon-192.png"><link rel="stylesheet" href="./style.css?v=20261214-fund1">
+<link rel="apple-touch-icon" href="./icon-192.png"><link rel="stylesheet" href="./style.css?v=20261214-nav1">
 <link rel="stylesheet" href="./interaction-home.css?v=20261211-interactions2"><link rel="stylesheet" href="./mood.css?v=20261211-interactions2"><link rel="stylesheet" href="./blindbox.css?v=20261211-interactions2"><link rel="stylesheet" href="./talk.css?v=20261211-interactions2">
 </head><body>
 <main class="shell">
@@ -17,7 +17,7 @@
    <div class="brand-logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10"/><path d="M12 16.5c-4-2.4-2.1-5.6 0-3.6 2.1-2 4 1.2 0 3.6Z"/></svg></div>
    <div class="brand-wordmark"><span class="overline">OUR LITTLE FAMILY</span><strong>我们的幸福计划</strong></div>
    <div class="header-actions">
-    <button type="button" id="header-reminders" class="icon-button" aria-label="打开提醒中心" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg><span id="reminder-badge" aria-hidden="true" hidden></span></button>
+    <button type="button" id="header-reminders" class="icon-button" aria-label="打开消息中心" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg><span id="reminder-badge" aria-hidden="true" hidden></span></button>
     <button id="profile" type="button" class="quiet profile" aria-label="当前登录：我的" hidden><span class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.3"/><path d="M5.5 19a6.5 6.5 0 0 1 13 0"/></svg></span><span id="profile-label"></span></button>
    </div>
   </header>
@@ -33,8 +33,8 @@
     <div class="app-toolbar"><span class="family-name">时间范围</span><div class="calendar"><label for="year">年份</label><select id="year"></select><label for="month">月份</label><select id="month"></select></div></div>
     <nav class="nav bottom-nav" aria-label="功能导航">
       <button type="button" data-view="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7M5.5 10v10h13V10M10 20v-6h4v6"/></svg><span>首页</span></button>
-      <button type="button" data-view="reminders"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M8 3.5v4M16 3.5v4M4 10h16m-11 5 2 2 4-4"/></svg><span>待办</span></button>
-      <button type="button" data-view="journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5h-3v14h14v-14h-3M8 12h8m-8 4h8"/><rect x="8" y="3.5" width="8" height="5" rx="1.5"/></svg><span>记录</span></button>
+      <button type="button" data-view="todo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M8 3.5v4M16 3.5v4M4 10h16m-11 5 2 2 4-4"/></svg><span>待办</span></button>
+      <button type="button" data-view="recent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5h-3v14h14v-14h-3M8 12h8m-8 4h8"/><rect x="8" y="3.5" width="8" height="5" rx="1.5"/></svg><span>记录</span></button>
       <button type="button" data-view="data"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg><span>我的</span></button>
     </nav>
     <div id="feature-area" class="feature-area" hidden>
@@ -70,5 +70,5 @@
     <footer><span id="sync"></span><button id="refresh" class="quiet" type="button">同步</button></footer>
   </div>
 </main>
-<script type="module" src="./app.js?v=20261214-fund1"></script>
+<script type="module" src="./app.js?v=20261214-nav1"></script>
 </body></html>

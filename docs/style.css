@@ -561,3 +561,22 @@ body:is([data-panel=plan],[data-panel=expense]) .calendar{grid-template-columns:
 .money-ledger .log-tag{white-space:nowrap}
 @media(max-width:350px){.plan-card,.money-hero,.plan-hero{padding:10px}.money-trio>div{padding-inline:5px}.period-row{gap:5px}.money-trio strong{font-size:.85rem}.plan-month-grid{gap:4px}}
 @media print{.plan-tabs,.period-picker{display:none}}
+
+/* Three paths: upcoming work, recent activity and incoming messages. */
+body:is([data-panel=todo],[data-panel=reminders]) .app-toolbar{display:none}
+.todo-page,.recent-view{max-width:790px;margin-inline:auto}
+.todo-intro{margin-bottom:11px}
+.todo-group{margin:9px 0;padding:13px 14px}
+.todo-group .list{margin:3px 0 0;padding:0;list-style:none}
+.todo-group .muted{margin-top:5px}
+.todo-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.todo-item div,.todo-item strong{min-width:0;overflow-wrap:anywhere}
+.todo-group[data-todo-group=late] .badge-soft{background:#ffefdc;color:#803b15}
+.todo-group[data-todo-group=today] .badge-soft{background:#ffeaf3;color:#8d2e58}
+@media(max-width:709px){
+ body:is([data-panel=expense],[data-panel=plan]) .shell{padding-bottom:calc(147px + env(safe-area-inset-bottom))}
+ body[data-panel=plan] .plan-hero{position:static;isolation:auto}
+ body[data-panel=plan] .plan-hero::after{display:none}
+ body[data-panel=plan] .plan-hero button[data-plan-edit=text],body[data-panel=expense] .money-action{position:fixed;z-index:8;bottom:calc(65px + env(safe-area-inset-bottom));right:max(14px,env(safe-area-inset-right));box-shadow:0 5px 19px #40314d38}
+ body[data-panel=plan] .plan-hero button[data-plan-edit=text]{color:#fff;background:#70409d;border-color:#70409d}
+}
