@@ -37,7 +37,7 @@ const span=(x,name='span')=>'<'+name+'>'+e(x)+'</'+name+'>';
 function status(msg,bad=false){for(const id of ['status','feature-status']){$(id).textContent=msg;$(id).dataset.error=String(bad);}for(const k of ['wish','care','entry'])if($(k+'-dialog').open){$(k+'-feedback').textContent=msg;$(k+'-feedback').dataset.error=String(bad);}}
 function revoke(){for(const url of urls)URL.revokeObjectURL(url);urls.clear();}
 function clear(){
-  disposeInteraction();interactionInitial=null;talkUpcoming=null;nextUpcomingRead=0;openCards.clear();journalFilter='all';wishFilter='all';careFilter='all';clearWishSheet();clearCareSheet();clearEntrySheet();recentFilter='all';
+  disposeInteraction();interactionInitial=null;talkUpcoming=null;nextUpcomingRead=0;openCards.clear();journalFilter='all';wishFilter='all';careFilter='all';clearWishSheet();clearCareSheet();clearEntrySheet();recentFilter='all';planMode='month';planAll=false;budgetOpen=false;expenseRange='month';
   epoch++;family=null;rows=[];notices=[];noticeUnread=0;noticeOK=false;$('notification-preferences').hidden=true;actors.clear();quickKind='';remindersOpened=0;busy=false;dirty=false;editSnapshot=null;rendered.clear();lastRead=0;revoke();
   $('app').hidden=true;$('landing').hidden=false;$('login').hidden=!api.configured;$('content').replaceChildren();$('home-overview').replaceChildren();$('feature-area').hidden=true;$('unbound-logout').hidden=!api.getUser();$('profile').hidden=true;$('profile-label').textContent='';$('header-reminders').hidden=true;$('reminder-badge').hidden=true;$('profile-panel').hidden=true;$('push-panel').hidden=true;$('profile-name').textContent='家庭成员';
   setupLink=null;$('initial-password').hidden=true;$('initial-password').reset();$('initial-email').textContent='';
@@ -130,11 +130,10 @@ const features=[
  ['activity','出游与惊喜','travel','blue','查旅行、约会与计划'],
  ['surprise','秘密惊喜','gift','gold','只对自己可见'],
  ['expense','幸福基金','wallet','mint','看看预算与支出'],
- ['plan','月度计划与打卡','calendar','lilac','小小陪伴，慢慢积累'],
+ ['plan','计划与打卡','calendar','lilac','小小陪伴，慢慢积累'],
  ['photo','幸福相册','album','peach','收藏好时光'],
  ['wish','心愿清单','wish','candy','想一起做的事'],
  ['anniversary','生日与纪念日','anniversary','aqua','记得重要的日子'],
- ['annual','年度计划','calendar','lilac','全年的安排'],
  ['reminders','提醒中心','bell','rose','查看近期与待办'],
  ['report','年度幸福报告','report','mint','回顾与打印'],
  ['backup','备份与迁移','backup','blue','导入、导出与恢复'],
@@ -160,7 +159,7 @@ function badge(items){
 }
 const shortDate=d=>{const s=String(d||'').slice(0,10).split('-');return s.length===3?Number(s[1])+'月'+Number(s[2])+'日':'';};
 function dayDistance(from,to){return Math.round((Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000);}
-const featureOrder=['wish','care','plan','activity','surprise','expense','photo','anniversary'];
+const featureOrder=['plan','expense','wish','care','activity','surprise','photo','anniversary'];
 function shortcuts(ids,unread){
  return ids.map(id=>{
    const [,label,icon,tone]=features.find(f=>f[0]===id);
@@ -181,7 +180,7 @@ function budgetBlock(b,y){
   const raw=b.budget?100*b.spent/b.budget:(b.spent?100:0);
   const used=Math.min(100,Math.max(0,raw));
   const percent=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:1}).format(raw)+'%';
-  return '<section class="fund-card" aria-labelledby="fund-title"><div class="fund-orbits" aria-hidden="true">'+glyph('heart')+'</div><div class="fund-top"><span class="fund-icon">'+glyph('wallet')+'</span><div><p class="overline">'+year+' · 幸福基金</p><h2 id="fund-title">年度剩余预算</h2></div></div><strong class="balance">'+fmt(b.left)+'</strong><div class="fund-breakdown"><span>总预算 <strong>'+fmt(b.budget)+'</strong></span><span>已消费 <strong>'+fmt(b.spent)+'</strong></span></div><div class="fund-meter"><progress aria-label="年度预算使用进度" value="'+used+'" max="100"></progress><span>已使用 '+percent+'</span></div><button type="button" class="fund-open" data-go="annual">年度计划 <span aria-hidden="true">›</span></button>'+attribution(y)+'</section>';
+  return '<section class="fund-card" aria-labelledby="fund-title"><div class="fund-orbits" aria-hidden="true">'+glyph('heart')+'</div><div class="fund-top"><span class="fund-icon">'+glyph('wallet')+'</span><div><p class="overline">'+year+' · 幸福基金</p><h2 id="fund-title">年度剩余预算</h2></div></div><strong class="balance">'+fmt(b.left)+'</strong><div class="fund-breakdown"><span>总预算 <strong>'+fmt(b.budget)+'</strong></span><span>已消费 <strong>'+fmt(b.spent)+'</strong></span></div><div class="fund-meter"><progress aria-label="年度预算使用进度" value="'+used+'" max="100"></progress><span>已使用 '+percent+'</span></div><button type="button" class="fund-open" data-budget-manage>管理预算 <span aria-hidden="true">›</span></button>'+attribution(y)+'</section>';
 }
 function snapshot(id,icon,tone,label,body){
   return '<button type="button" class="snapshot tone-'+tone+'" data-go="'+id+'"><span class="snapshot-label"><span class="tile-icon">'+glyph(icon)+'</span><strong>'+label+'</strong></span>'+body+'</button>';
@@ -246,23 +245,39 @@ function input(name,label,type,val,req=false,options=[]){
   if(type==='money')return '<label>'+staticLabel+'<input name="'+name+'" type="number" min="'+(name==='amount'&&view==='expense'?'0.01':'0')+'" step="0.01" max="999999999.99" inputmode="decimal" value="'+v+'" '+(req?'required':'')+'></label>';
   return '<label>'+staticLabel+'<input name="'+name+'" type="'+type+'" '+(type==='file'?'accept="image/jpeg,image/png,image/webp,image/gif"':'value="'+v+'"')+' '+(type==='text'?'maxlength="200"':'')+' '+(req?'required':'')+'></label>';
 }
-function annual(){
-  const y=find(yearId(year))||yearDefault();
-  const s=metrics(rows,year,month);
-  const cards=themes.map((_,i)=>{
-    const stored=find(monthId(year,i+1)), r=stored||monthDefault(i+1);
-    return '<button type="button" data-month="'+(i+1)+'" aria-current="'+(month===i+1)+'"><strong>'+(i+1)+'月 · '+(r.data.done?'已完成':'待安排')+'</strong><small>'+e(r.data.text)+'</small><small>预算 '+fmt(r.amount_cents)+' · 实付 '+fmt(metrics(rows,year,i+1).monthSpent)+'</small>'+(stored?'<small>'+e(isLegacy(stored)?'旧版导入 · ':'')+'创建：'+e(actors.get(stored.author_id)||'家庭成员')+' · 最近编辑：'+e(stored.last_editor_id?(actors.get(stored.last_editor_id)||'家庭成员'):'未记录')+'</small>':'')+'</button>';
-  }).join('');
-  return stats()+section('年度幸福计划','<p>默认年度基金为 20,000 元。可以灵活调整，不用为了花完而消费。</p><p>全年月度计划预算 '+fmt(s.planned)+'；实际支出 '+fmt(s.spent)+'。</p>'+attribution(y)+'<form data-form="year"><div class="fields">'+input('amount','年度基金（元）','money',y.amount_cents/100,true)+'</div><button>保存年度预算</button></form><div class="actions year-months">'+cards+'</div>');
-}
+let planMode='month',planAll=false,budgetOpen=false,expenseRange='month';
+const getMonth=(m=month)=>find(monthId(year,m))||monthDefault(m);
+const countChecks=m=>tasks.filter((_,i)=>m.data.checks?.[i]).length;
+const dateControls=()=>'<label class="period-picker"><span>月份</span><select data-pick-month aria-label="选择月份">'+themes.map((_,i)=>'<option value="'+(i+1)+'" '+(i+1===month?'selected':'')+'>'+(i+1)+' 月</option>').join('')+'</select></label>';
+const planTab=(k,label)=>'<button type="button" data-plan-mode="'+k+'" aria-pressed="'+(planMode===k)+'">'+label+'</button>';
+const plannerButton=(mode,label,cls='plan-link')=>'<button type="button" class="'+cls+'" data-plan-edit="'+mode+'">'+label+'</button>';
 function plan(){
-  const m=find(monthId(year,month))||monthDefault(month);
-  return section(month+'月计划与陪伴打卡',attribution(find(monthId(year,month)))+'<form data-form="month"><div class="fields">'+input('text','主题与安排','textarea',m.data.text)+input('amount','月度预算（元）','money',m.amount_cents/100,true)+input('done','月度计划已完成','checkbox',m.data.done)+'</div><div class="checks">'+tasks.map((t,i)=>'<label><input name="check'+i+'" type="checkbox" '+(m.data.checks?.[i]?'checked':'')+'>'+e(t)+'</label>').join('')+'</div><progress value="'+tasks.filter((_,i)=>m.data.checks?.[i]).length+'" max="8" aria-label="本月完成度"></progress>'+input('reflection','本月回顾','textarea',m.data.reflection)+'<button>保存本月计划和打卡</button></form>');
+ const p=getMonth(),count=countChecks(p),stored=find(monthId(year,month));
+ const top='<div class="period-row"><span class="badge-soft">'+year+' 年</span>'+dateControls()+'</div><div class="plan-tabs" role="group" aria-label="计划视图">'+planTab('month','本月')+planTab('year','全年')+'</div>';
+ if(planMode==='year')return top+section(year+' 年计划进度','<p class="muted">按月份查看主题与陪伴进度。</p><div class="plan-month-grid">'+themes.map((_,i)=>{
+   const m=i+1,r=getMonth(m);
+   return '<button type="button" data-month="'+m+'" '+(m===month?'aria-current="true"':'')+'><strong>'+m+' 月</strong><small>'+e(r.data.text||'还没有安排')+'</small><span>'+countChecks(r)+' / '+tasks.length+' 项'+(r.data.done?' · 已完成':'')+'</span></button>';
+ }).join('')+'</div>','plan-card');
+ const checks=tasks.slice(0,planAll?tasks.length:4).map((t,i)=>'<button class="plan-check" type="button" data-plan-check="'+i+'" aria-pressed="'+Boolean(p.data.checks?.[i])+'"><span aria-hidden="true">'+(p.data.checks?.[i]?glyph('check'):'')+'</span>'+e(t)+'</button>').join('');
+ return top+'<section class="plan-hero"><div class="period-row"><p class="overline">'+month+' 月 · 本月主题</p>'+plannerButton('text','编辑安排','quiet')+'</div><h2>'+e(p.data.text||'这个月想一起做什么？')+'</h2>'+attribution(stored)+'</section>'
+  +section('陪伴打卡','<div class="period-row"><progress aria-label="本月打卡进度" value="'+count+'" max="'+tasks.length+'"></progress><strong class="badge-soft">'+count+' / '+tasks.length+' 项</strong></div><div class="plan-checks">'+checks+'</div><button class="plan-link" type="button" data-plan-all aria-expanded="'+planAll+'">'+(planAll?'收起打卡':'查看全部 '+tasks.length+' 项 ›')+'</button>','plan-card')
+  +'<button type="button" class="plan-fund-jump" data-go="expense"><span><strong>'+month+' 月预算 '+fmt(p.amount_cents)+'</strong><small>到幸福基金查看余额或调整分配</small></span><span aria-hidden="true">›</span></button>'
+  +section('本月回顾','<p class="plan-copy">'+e(p.data.reflection||'留一句话，记录这个月。')+'</p><div class="actions">'+plannerButton('reflection',p.data.reflection?'编辑回顾':'写回顾')+'<button class="quiet" type="button" data-plan-done aria-pressed="'+Boolean(p.data.done)+'">'+(p.data.done?'本月已完成 · 撤销':'标记本月完成')+'</button></div>','plan-card');
+}
+function fundPage(){
+ const s=metrics(rows,year,month), y=find(yearId(year)), m=find(monthId(year,month)), left=getMonth().amount_cents-s.monthSpent, allocation=s.budget-s.planned;
+ const badge=(label,cents)=>'<div><small>'+label+'</small><strong>'+fmt(cents)+'</strong></div>';
+ const fund='<section class="money-hero"><div class="period-row"><div><p class="overline">'+year+' · 幸福基金</p><h2>全年余额</h2></div><button class="quiet" type="button" data-plan-edit="budget-year">改年度预算</button></div><strong class="money-balance" id="fund-year-left">'+fmt(s.left)+'</strong><div class="period-row money-sum"><span>全年预算 <strong>'+fmt(s.budget)+'</strong></span><span>实际支出 <strong>'+fmt(s.spent)+'</strong></span></div><progress aria-label="全年预算使用进度" value="'+Math.min(100,s.budget?100*s.spent/s.budget:s.spent?100:0)+'" max="100"></progress>'+attribution(y)+'</section>';
+ const allocations='<p class="muted">各月合计 '+fmt(s.planned)+' · '+(allocation<0?'比全年预算多 '+fmt(-allocation):'尚未分配 '+fmt(allocation))+'</p><div class="plan-month-grid money-month-grid">'+themes.map((_,i)=>'<button type="button" data-fund-month="'+(i+1)+'" '+(i+1===month?'aria-current="true"':'')+'><strong>'+(i+1)+' 月</strong><small>'+fmt(getMonth(i+1).amount_cents)+'</small></button>').join('')+'</div>';
+ const months='<section class="surface plan-card" aria-label="月度预算"><div class="period-row"><h2>月度预算</h2>'+dateControls()+'</div><div class="money-trio">'+badge('月度分配',getMonth().amount_cents)+badge('本月实付',s.monthSpent)+badge(left<0?'本月超支':'本月可用',Math.abs(left))+'</div><div class="period-row"><button type="button" class="plan-link" data-plan-edit="budget-month">修改本月分配</button><button type="button" class="plan-link" data-budget-open aria-expanded="'+budgetOpen+'">'+(budgetOpen?'收起全年分配':'查看全年分配 ›')+'</button></div>'+attribution(m)+(allocation<0?'<p class="budget-warning">各月分配合计超出全年预算 '+fmt(-allocation)+'。仅提示，不会自动改动分配。</p>':'')+(budgetOpen?allocations:'')+'</section>';
+ const arr=familyRows().filter(r=>r.kind==='expense'&&rowVisible(r)&&(expenseRange==='all'||Number(r.record_date?.slice(5,7))===month));
+ const ledger='<section class="surface plan-card money-ledger"><div class="period-row"><h2>'+(expenseRange==='all'?year+' 年':month+' 月')+'支出明细</h2><button class="money-action" type="button" data-entry-new="expense">'+glyph('plus')+'记一笔</button></div><div class="actions"><button class="quiet" type="button" data-expense-range aria-pressed="'+(expenseRange==='all')+'">'+(expenseRange==='all'?'只看本月':'查看全年明细')+'</button></div>'+groupedCards(arr,true)+'</section>';
+ return '<p class="muted fund-note">这里改预算、记实际支出。计划里的预计费用不扣余额。</p>'+fund+months+ledger;
 }
 function defaultDate(){return Number(today().slice(0,4))===year?today():year+'-'+pad(month)+'-01';}
 function recordForm(kind){
   const spec=conf[kind], row=editSnapshot?.kind===kind?editSnapshot:null;
-  const vals={record_date:defaultDate(),date:defaultDate(),amount:0,...(kind==='activity'&&view==='surprise'?{type:'日常小惊喜',private:true}:quickKind===kind&&kind==='activity'?{type:'夫妻约会'}:{}),...row?.data};
+  const vals={record_date:kind==='expense'&&Number(today().slice(0,4))===year&&Number(today().slice(5,7))!==month?year+'-'+pad(month)+'-01':defaultDate(),date:defaultDate(),amount:0,...(kind==='activity'&&view==='surprise'?{type:'日常小惊喜',private:true}:quickKind===kind&&kind==='activity'?{type:'夫妻约会'}:{}),...row?.data};
   if(row){vals.record_date=row.record_date;vals.amount=row.amount_cents/100;vals.private=row.private;}
   const fields=spec.fields.filter(([n])=>!(n==='private'&&view==='surprise')).filter(([n])=>!(row&&(n==='photo'||(n==='private'&&row.author_id!==api.getUser()?.id))));
   const form='<form data-form="'+kind+'"><h3>'+e(row?'编辑记录':spec.heading)+'</h3><div class="fields">'+fields.map(([n,l,t,r,o])=>input(n,l,t,vals[n],r,o)).join('')+'</div><div class="actions"><button>'+(row?'保存修改':'保存')+'</button>'+'<button type="button" class="quiet" data-cancel>取消</button>'+'</div></form>';
@@ -608,7 +623,7 @@ function render(){
  $('feature-area').hidden=!item;
  if(item)$('feature-title').textContent=item[1];
  $('close-feature').textContent=navFrames.get(navFrames.get(navKey)?.parent)?.view==='home'||!navFrames.get(navKey)?.parent?'‹ 返回首页':'‹ 返回上一页';
- const panel=({annual,plan,care,journal,recent,next:nextView,activity:()=>recordSection('activity'),surprise:()=>section('只属于自己的惊喜','<p>这个入口新建的惊喜只对你可见；另一位家庭成员不会看到它的内容或提醒。</p>')+recordSection('activity',{filter:r=>r.private&&r.author_id===api.getUser()?.id}),expense:()=>stats()+recordSection('expense'),wish:wishPage,anniversary:()=>recordSection('anniversary'),photo:()=>recordSection('photo'),reminders,report,backup})[view];
+ const panel=({plan,care,journal,recent,next:nextView,activity:()=>recordSection('activity'),surprise:()=>section('只属于自己的惊喜','<p>这个入口新建的惊喜只对你可见；另一位家庭成员不会看到它的内容或提醒。</p>')+recordSection('activity',{filter:r=>r.private&&r.author_id===api.getUser()?.id}),expense:fundPage,wish:wishPage,anniversary:()=>recordSection('anniversary'),photo:()=>recordSection('photo'),reminders,report,backup})[view];
  $('content').innerHTML=panel?panel():'';
  if(wishSheetId&&!rendered.has(wishSheetId)&&!editSnapshot)clearWishSheet();
  if(careSnapshot&&!rendered.has(careSnapshot.id)&&!editSnapshot&&!dirty)clearCareSheet();
@@ -616,8 +631,8 @@ function render(){
 
 }
 const extraViews={journal:'幸福记录',next:'接下来一起做',recent:'最近记录'};
-const anchorSelectors='[data-record],[data-jump],[data-notice],[data-go],[data-quick],[data-entry-new]';
-const anchorAttrs=['record','jump','notice','go','quick','entryNew'];
+const anchorSelectors='[data-plan-mode],[data-plan-check],[data-plan-edit],[data-fund-month],[data-budget-open],[data-plan-all],[data-plan-done],[data-expense-range],[data-record],[data-jump],[data-notice],[data-go],[data-quick],[data-entry-new]';
+const anchorAttrs=['planMode','planCheck','planEdit','fundMonth','budgetOpen','planAll','planDone','expenseRange','record','jump','notice','go','quick','entryNew'];
 let navRun=0,navKey=0,navSequence=0;
 const navFrames=new Map();
 function pageScope(){return $(view==='home'?'home-overview':'feature-area');}
@@ -640,7 +655,7 @@ function restoreAnchor(a,focus=false){
 }
 function rememberFrame(){
  const frame=navFrames.get(navKey);if(!frame)return;
- Object.assign(frame,{view,year,month,journalFilter,wishFilter,careFilter,recentFilter,anchor:anchorInfo()});
+ Object.assign(frame,{view,year,month,journalFilter,wishFilter,careFilter,recentFilter,planMode,planAll,budgetOpen,expenseRange,anchor:anchorInfo()});
 }
 function navState(sheet=false){return {familyNav:navRun,key:navKey,sheet};}
 function resetFrames(){
@@ -669,11 +684,11 @@ window.addEventListener('popstate',event=>{
  if(!captureAndLeave()){if(to.key<navKey)history.forward();else history.back();return;}
  navKey=to.key;
  const f=navFrames.get(navKey);
- ({view,year,month,journalFilter,wishFilter,careFilter,recentFilter}=f);
+ ({view,year,month,journalFilter,wishFilter,careFilter,recentFilter,planMode,planAll,budgetOpen,expenseRange}=f);
  quickKind='';render();restoreAnchor(f.anchor,true);
  if(to.sheet)history.replaceState(navState(),'');
 });
-let sheetAnchor=null,entryKind='';
+let sheetAnchor=null,entryKind='',planEdit=null;
 function openEntrySheet(kind,row=null){
  if(!$('entry-dialog').open){sheetAnchor=anchorInfo();pushSheet();}
  entryKind=kind;editSnapshot=row;dirty=false;
@@ -681,9 +696,36 @@ function openEntrySheet(kind,row=null){
  $('entry-feedback').textContent='';$('entry-dialog-main').innerHTML=recordForm(kind);
  $('entry-dialog').showModal();$('entry-dialog-title').focus({preventScroll:true});
 }
+const planEditLabels={text:'编辑本月安排',reflection:'写本月回顾','budget-year':'修改全年预算','budget-month':'修改月度分配'};
+function openPlanEditor(mode){
+ if(!Object.hasOwn(planEditLabels,mode))return;
+ const isYear=mode==='budget-year', id=isYear?yearId(year):monthId(year,month);
+ const original=rendered.get(id);
+ const r=original||(isYear?yearDefault():monthDefault(month));
+ const amount=mode.startsWith('budget-');
+ sheetAnchor=anchorInfo();pushSheet();entryKind='plan-editor';dirty=false;
+ planEdit={mode,year,month,original,row:r,id};
+ $('entry-dialog-title').textContent=planEditLabels[mode];
+ const field=amount?'<label>金额（元）<input name="amount" type="number" min="0" max="999999999.99" step="0.01" inputmode="decimal" value="'+e(r.amount_cents/100)+'" required></label>':input(mode,mode==='text'?'主题与安排':'本月回顾','textarea',r.data[mode]);
+ $('entry-feedback').textContent='';
+ $('entry-dialog-main').innerHTML='<form data-form="plan-editor">'+field+'<div class="actions"><button>保存</button><button type="button" class="quiet" data-cancel>取消</button></div></form>';
+ $('entry-dialog').showModal();$('entry-dialog-title').focus({preventScroll:true});
+}
+async function savePlanFields(snapshot,patch){
+ const {row,original,id,year:y,month:m}=snapshot,kind=id===yearId(y)?'year':'month';
+ put(original?await api.edit(original,patch):await api.add({family_id:family.id,id,kind,plan_year:y,plan_month:kind==='month'?m:null,amount_cents:row.amount_cents,data:row.data,...patch}));
+}
+function changeCheck(index){
+ const id=monthId(year,month),original=rendered.get(id),row=original||monthDefault(month);
+ const snap={row,original,id,year,month};
+ const next={...row.data};
+ if(index===null)next.done=!next.done;
+ else next.checks=tasks.map((_,i)=>i===index?!row.data.checks?.[i]:Boolean(row.data.checks?.[i]));
+ void work(()=>savePlanFields(snap,{data:next}),'已保存本月进度。');
+}
 function clearEntrySheet(){
  if($('entry-dialog').open)$('entry-dialog').close();
- $('entry-dialog-title').textContent='';$('entry-feedback').textContent='';$('entry-dialog-main').replaceChildren();entryKind='';
+ planEdit=null;$('entry-dialog-title').textContent='';$('entry-feedback').textContent='';$('entry-dialog-main').replaceChildren();entryKind='';
 }
 function closeEntrySheet(){
  if(busy||(dirty&&!confirm('放弃未保存的编辑？')))return;
@@ -694,9 +736,11 @@ function leave(){
  if((dirty||editSnapshot||interactionDirty)&&!confirm('放弃未保存的编辑？'))return false;
  dirty=false;editSnapshot=null;interactionDirty=false;clearWishSheet();clearCareSheet();clearEntrySheet();return true;
 }
-function go(to,{quick=false,initial=null,newMonth=null}={}){
+function go(to,{quick=false,initial=null,newMonth=null,manage=false}={}){
  if(busy||!captureAndLeave())return;
  const previous=view;if(newMonth)month=newMonth;
+ if(to==='plan'&&previous!==to){planMode='month';planAll=false;}
+ if(to==='expense'){if(previous!==to)expenseRange='month';budgetOpen=manage;}
  const linked=to==='activity'&&initial?.entryId?find(initial.entryId):null;
  if(linked&&!rowVisible(linked))return;
  if(linked){
@@ -751,11 +795,9 @@ const context=()=>({family:family.id,user:api.getUser()?.id,epoch});
 async function saveForm(form,f){
  const ctx=context(), k=form.dataset.form, y=year,m=month;
  if(k==='import')return importFile(f.get('backup'),ctx);
- if(k==='year'||k==='month'){
-   const id=k==='year'?yearId(y):monthId(y,m), found=rendered.get(id);
-   const data=k==='year'?{}:{text:txt(f,'text'),done:f.has('done'),checks:tasks.map((_,i)=>f.has('check'+i)),reflection:txt(f,'reflection')};
-   const s={data,amount_cents:toCents(f.get('amount'))};
-   put(found?await api.edit(found,s):await api.add({...s,family_id:ctx.family,id,kind:k,plan_year:y,plan_month:k==='month'?m:null}));return;
+ if(k==='plan-editor'&&planEdit){
+   const snap=planEdit;const mode=snap.mode;
+   return savePlanFields(snap,mode.startsWith('budget-')?{amount_cents:toCents(f.get('amount'))}:{data:{...snap.row.data,[mode]:txt(f,mode)}});
  }
  const before=editSnapshot?.kind===k?editSnapshot:null;
  const spec=conf[k], d={...before?.data};
@@ -887,6 +929,12 @@ entryDialog.addEventListener('submit',event=>{
  const form=event.target,fields=new FormData(form),stamp=epoch;
  void work(async()=>{await saveForm(form,fields);if(epoch===stamp){clearEntrySheet();retireSheet();}},'已保存到云端。');
 });
+$('content').addEventListener('change',event=>{
+ if(!busy&&event.target.matches('[data-pick-month]')){
+   month=Number(event.target.value);expenseRange='month';render();
+   $('content').querySelector('[data-pick-month]')?.focus({preventScroll:true});
+ }
+});
 $('content').addEventListener('input',event=>{if(event.target.closest('form')&&event.target.type!=='file')dirty=true;});
 $('content').addEventListener('submit',event=>{
  event.preventDefault();
@@ -902,11 +950,13 @@ function openCard(card){
 function jump(id){
  const row=rendered.get(id);
  if(!row||!rowVisible(row)||busy||!captureAndLeave())return;
- if(!['anniversary','wish'].includes(row.kind))year=row.plan_year;if(row.plan_month)month=row.plan_month;
- view=row.kind==='activity'&&row.private?'surprise':({event:'care',activity:'activity',anniversary:'anniversary',expense:'expense',wish:'wish',photo:'photo',year:'annual',month:'plan'})[row.kind];
+ if(!['anniversary','wish'].includes(row.kind))year=row.plan_year;if(row.plan_month)month=row.plan_month;else if(row.kind==='expense'&&row.record_date)month=Number(row.record_date.slice(5,7));
+ view=row.kind==='activity'&&row.private?'surprise':({event:'care',activity:'activity',anniversary:'anniversary',expense:'expense',wish:'wish',photo:'photo',year:'expense',month:'plan'})[row.kind];
  if(!view)return;
  if(view==='wish')wishFilter='all';
  if(view==='care')careFilter='all';
+ if(view==='expense'){expenseRange='month';budgetOpen=row.kind==='year';}
+ if(view==='plan'){planMode='month';planAll=false;}
  quickKind='';pushFrame();render();
  if(view==='care'){
    const trigger=[...$('content').querySelectorAll('[data-care-detail]')].find(b=>b.dataset.careDetail===id);
@@ -931,6 +981,16 @@ $('content').addEventListener('toggle',event=>{
 $('content').addEventListener('click',event=>{
  const b=event.target.closest('button');
  if(!b||busy)return;
+ const d=b.dataset;
+ const restoreControl=()=>{const a=anchorInfo();render();restoreAnchor(a,true);};
+ if(d.planEdit){openPlanEditor(d.planEdit);return;}
+ if(d.planMode){planMode=d.planMode;restoreControl();return;}
+ if(b.hasAttribute('data-plan-all')){planAll=!planAll;restoreControl();return;}
+ if(d.planCheck!==undefined){changeCheck(Number(d.planCheck));return;}
+ if(b.hasAttribute('data-plan-done')){changeCheck(null);return;}
+ if(b.hasAttribute('data-budget-open')){budgetOpen=!budgetOpen;restoreControl();return;}
+ if(d.fundMonth){month=Number(d.fundMonth);expenseRange='month';restoreControl();return;}
+ if(b.hasAttribute('data-expense-range')){expenseRange=expenseRange==='all'?'month':'all';restoreControl();return;}
  if(view==='recent'&&Object.hasOwn(recentLabels,b.dataset.recentFilter)){recentFilter=b.dataset.recentFilter;$('content').innerHTML=recent();$('content').querySelector('[data-recent-filter][aria-pressed=true]')?.focus({preventScroll:true});return;}
  if(view==='wish'&&wishClick(b))return;
  if(view==='care'&&careClick(b))return;
@@ -955,7 +1015,7 @@ $('content').addEventListener('click',event=>{
  }
  if(b.dataset.quick){go(b.dataset.quick,{quick:true});return;}
  if(b.dataset.go){go(b.dataset.go);return;}
- if(b.dataset.month){go('plan',{newMonth:Number(b.dataset.month)});return;}
+ if(b.dataset.month){month=Number(b.dataset.month);planMode='month';planAll=false;render();$('feature-area').scrollIntoView({block:'start',behavior:'instant'});return;}
  if(b.hasAttribute('data-print')){window.print();return;}
  if(b.hasAttribute('data-export')){
    if(confirm('备份包含私人数据，只应保存在你信任的设备。继续导出？'))void work(()=>exportFile(b.dataset.export==='full'),'已生成备份文件。',{refresh:false});
@@ -983,6 +1043,7 @@ $('home-overview').addEventListener('click',event=>{
  const b=event.target.closest('button');
  if(b?.dataset.moodQuick)go('mood',{initial:b.dataset.moodQuick});
  else if(b?.dataset.quick)go(b.dataset.quick,{quick:true});
+ else if(b?.hasAttribute('data-budget-manage'))go('expense',{manage:true});
  else if(b?.dataset.go)go(b.dataset.go);
  else if(b?.dataset.jump)jump(b.dataset.jump);
 });

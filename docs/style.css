@@ -510,3 +510,54 @@ body[data-panel=next] #content .surface{margin-top:14px}
 #login .remember-check strong,#login .remember-check small{display:block}
 #login .remember-check strong{font-size:.89rem}
 #login #restore-retry{margin:4px 0}
+
+/* Plan / Fund: one destination for plans, one for money. */
+#content:has(.plan-hero),#content:has(.money-hero),#content:has(.plan-tabs){max-width:790px;margin-inline:auto}
+body[data-panel=plan] .calendar label[for=month],body[data-panel=plan] .calendar #month,
+body[data-panel=expense] .calendar label[for=month],body[data-panel=expense] .calendar #month{display:none}
+body:is([data-panel=plan],[data-panel=expense]) .calendar{grid-template-columns:auto auto}
+.fund-note{margin:5px 0 11px;font-size:.86rem}
+.period-row{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0}
+.period-picker{display:inline-flex;align-items:center;gap:5px;flex:none;margin:0;color:var(--muted-ink);font-size:.78rem}
+.period-picker select{width:auto;min-height:44px;margin:0;padding:4px 6px;background:#fbf8ff;border-radius:11px;font-size:1rem}
+.badge-soft{background:#f0e5fc;color:#65388c;padding:4px 8px;border-radius:11px;font-size:.76rem;font-weight:750;white-space:nowrap}
+.plan-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:10px 0 13px;padding:4px;background:#eee7f6;border-radius:15px}
+.plan-tabs button{background:transparent;color:#604876}
+.plan-tabs button[aria-pressed=true]{background:#fff;color:#62378c;box-shadow:0 1px 5px #42305214}
+.plan-hero,.money-hero{padding:15px 16px;border-radius:22px;position:relative;overflow:hidden;isolation:isolate}
+.plan-hero{background:linear-gradient(120deg,#f5e8ff,#e5dafe);color:#58337f}
+.plan-hero h2{font-size:clamp(1.15rem,5vw,1.6rem);margin:5px 0 2px;line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere}
+.plan-hero::after,.money-hero::after{content:"";position:absolute;z-index:-1;right:-35px;top:-65px;width:175px;height:175px;border:1px solid #fff9;border-radius:50%;box-shadow:0 0 0 15px #fff5,0 0 0 28px #fff3}
+.plan-card{margin-top:12px;padding:13px 14px}
+.plan-copy{white-space:pre-wrap;overflow-wrap:anywhere}
+.plan-card progress,.money-hero progress{width:100%;height:7px;accent-color:#8853b7;margin:8px 0}
+.plan-checks{margin-top:3px}
+.plan-check{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:transparent;border-radius:0;border-bottom:1px solid var(--line);padding:7px 1px;white-space:normal}
+.plan-check span{width:23px;height:23px;display:grid;place-items:center;flex:none;border-radius:8px;border:1px solid #cdb9df;color:#6a3c93}
+.plan-check[aria-pressed=true] span{background:#f0e5fb;border-color:#e0d0ef}
+.plan-check .glyph{width:16px;height:16px}
+.plan-link{background:transparent;color:#703e92;min-height:44px;padding:4px 2px;font-size:.87rem;text-align:left}
+.plan-fund-jump{margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 13px;width:100%;background:#fff;border:1px solid var(--line);border-radius:17px;text-align:left}
+.plan-fund-jump small{display:block}
+.plan-month-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0 0}
+.plan-month-grid button{background:#f3eafb;color:#5e388b;text-align:left;padding:7px 6px;overflow-wrap:anywhere}
+.plan-month-grid button[aria-current=true]{border-color:#a485c1}
+.plan-month-grid small,.plan-month-grid button span{display:block;font-size:.72rem;color:inherit}
+.plan-month-grid small{line-height:1.25}
+.money-hero{background:linear-gradient(120deg,#cef5e7,#a1e8d1);color:#1d5141}
+.money-hero .overline,.money-hero .attribution{color:#245b48}
+.money-hero .quiet{background:#ffffff85;border-color:#fff8;color:#215644;flex:none}
+.money-balance{display:block;font-size:clamp(1.55rem,8vw,2.55rem);line-height:1.12;letter-spacing:-.045em;margin:8px 0;overflow-wrap:anywhere}
+.money-sum{font-size:.79rem;flex-wrap:wrap}
+.money-hero progress{accent-color:#21664e}
+.money-trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:8px 0 2px}
+.money-trio>div{background:#eff9f4;padding:7px 8px;border-radius:12px;overflow-wrap:anywhere}
+.money-trio small,.money-trio strong{display:block}
+.money-month-grid button{background:#eefaf4;color:#265f4d}
+.money-month-grid button[aria-current=true]{border-color:#62a68f}
+.money-action{background:#24634e;color:#fff;display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.money-action .glyph{width:17px;height:17px}
+.budget-warning{color:#863c14;background:#fff2dc;border-radius:11px;padding:8px;margin:6px 0;font-size:.83rem}
+.money-ledger .log-tag{white-space:nowrap}
+@media(max-width:350px){.plan-card,.money-hero,.plan-hero{padding:10px}.money-trio>div{padding-inline:5px}.period-row{gap:5px}.money-trio strong{font-size:.85rem}.plan-month-grid{gap:4px}}
+@media print{.plan-tabs,.period-picker{display:none}}
