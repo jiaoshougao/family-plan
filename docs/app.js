@@ -1,7 +1,7 @@
-import * as api from './api.js?v=20261214-remember1';
-import {interactionTitles,interactiveHome} from './interaction-home.js?v=20261211-interactions2';
+import * as api from './api.js?v=20261214-mood2';
+import {interactionTitles,interactiveHome} from './interaction-home.js?v=20261214-mood2';
 const interactionLoaders={
- mood:()=>import('./mood.js?v=20261211-interactions2'),
+ mood:()=>import('./mood.js?v=20261214-mood2'),
  blindbox:()=>import('./blindbox.js?v=20261211-interactions2'),
  talk:()=>import('./talk.js?v=20261211-interactions2'),
 };
@@ -577,7 +577,7 @@ function drawInteraction(name){
  const div=document.createElement('div');host.append(div);
  div.textContent='正在打开…';
  const valid=()=>activeInteraction===scope&&!scope.controller.signal.aborted;
- const ctx={rpc:api.interactionRpc,user:api.getUser(),family,actors,signal:scope.controller.signal,
+ const ctx={rpc:api.interactionRpc,sharedMoods:m=>valid()?api.sharedMoodMonth(family.id,m):Promise.resolve([]),user:api.getUser(),family,actors,signal:scope.controller.signal,
    initial:interactionInitial,go:(name,opts)=>{if(valid())go(name,opts);},
    refresh:()=>valid()?sync({quiet:true}):Promise.resolve(),
    status:(message,error)=>{if(valid())status(message,error);},
@@ -1041,6 +1041,7 @@ document.querySelector('.nav').addEventListener('click',e=>{const b=e.target.clo
 $('home-overview').addEventListener('click',event=>{
  const b=event.target.closest('button');
  if(b?.dataset.moodQuick)go('mood',{initial:b.dataset.moodQuick});
+ else if(b?.hasAttribute('data-mood-peer'))go('mood',{initial:'peer'});
  else if(b?.dataset.quick)go(b.dataset.quick,{quick:true});
  else if(b?.hasAttribute('data-budget-manage'))go('expense',{manage:true});
  else if(b?.dataset.go)go(b.dataset.go);

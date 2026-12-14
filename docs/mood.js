@@ -47,21 +47,31 @@ function focusFrom(initial){
 }
 export function mount(root,ctx){
  let day=shanghai(), month=day.slice(0,7)+'-01', selected=exists(ctx.initial)?ctx.initial:null, message='';
- let historyOpen=false, historyTarget='', focus=focusFrom(ctx.initial), data={recent:[],history:[],partner:null};
- let confirmed=null, writing=false, ready=false, touched=Boolean(selected), typed=false, live=true, seq=0, historyFocus=false;
+ let historyTarget=day, focus=focusFrom(ctx.initial), data={recent:[],history:[],partner:null};
+ let peerMonth=[],todayPeer=null,openedId=null,openedDetail=null,detailSeq=0,range='both',peerFailed=false,peerLoading=true,partyOpen=ctx.initial==='peer',calendarAction=false;
+ let confirmed=null, writing=false, ready=false, touched=Boolean(selected), typed=false, live=true, seq=0;
  function alive(){return live&&!ctx.signal?.aborted;}
- root.innerHTML='<section class="mood-screen" aria-label="今日心情"><div class="mood-card mood-hero"><div class="mood-head"><div><p class="mood-date" data-md-date></p><h3>此刻，你还好吗？</h3><p>说多少都可以，不必解释。</p></div><div class="mood-big" aria-hidden="true" data-md-figure></div></div><p id="mood-choice-label" class="mood-sr">选择今天的心情</p><div class="mood-choices" role="group" aria-labelledby="mood-choice-label">'
+ root.innerHTML='<section class="mood-screen mood-flows" aria-label="今日心情"><div class="mood-line mood-topline"><div><p class="mood-date" data-md-date></p><p>记录自己，也听听对方。</p></div>'+btn(icon('refresh')+'<span class="mood-sr">刷新心情</span>','data-md-action="refresh"','mood-icon-btn')+'</div>'
+  +'<div class="mood-twin" data-md-twin></div><p class="mood-status" role="status" aria-live="polite" data-md-status>正在读取心情…</p>'
+  +'<section class="mood-card mood-partner-box" aria-label="对方的心情详情" data-md-partner hidden></section>'
+  +'<section class="mood-card" id="mood-history" data-md-history></section><details class="mood-card mood-footprint"><summary>我的最近 7 天心情足迹</summary><div class="mood-week" data-md-week></div></details>'
+  +'<dialog class="mood-dialog" aria-labelledby="mood-edit-title"><div class="mood-card mood-hero"><div class="mood-head"><div><h3 id="mood-edit-title" tabindex="-1">记录我的心情</h3><p>说多少都可以，不必解释。</p></div>'+btn('取消','data-md-action="close-editor"')+'</div><div class="mood-big mood-sr" aria-hidden="true" data-md-figure></div><p id="mood-choice-label" class="mood-sr">选择今天的心情</p><div class="mood-choices" role="group" aria-labelledby="mood-choice-label">'
   +options.map(([id,label])=>'<button type="button" class="mood-choice" data-md-action="pick" data-value="'+id+'" aria-pressed="false">'+moodFace(id)+'<span>'+label+'</span></button>').join('')
-  +'</div></div><p class="mood-status" role="status" aria-live="polite" data-md-status>正在读取心情…</p>'
-  +'<section class="mood-card mood-compose" aria-labelledby="mood-note-label"><div class="mood-line"><label for="mood-note" id="mood-note-label">留一句心情</label><span class="mood-pill">选填</span></div><textarea id="mood-note" maxlength="1000" rows="3" placeholder="想写就写，不写也可以。"></textarea><div class="mood-actions">'
+  +'</div></div><section class="mood-card mood-compose"><div class="mood-line"><label for="mood-note" id="mood-note-label">留一句心情</label><span class="mood-pill">选填</span></div><textarea id="mood-note" maxlength="1000" rows="3" placeholder="想写就写，不写也可以。"></textarea><div class="mood-actions">'
   +btn(icon('lock')+'只记给自己','data-md-action="save"')+btn('分享给对方','data-md-action="share"','mood-primary')
-  +'</div><p class="mood-help" data-md-help></p><div data-md-received></div></section>'
-  +'<section class="mood-card" aria-labelledby="mood-partner-heading"><div class="mood-line"><h3 id="mood-partner-heading">另一半主动分享</h3>'+btn(icon('refresh')+'<span class="mood-sr">刷新心情</span>','data-md-action="refresh"','mood-icon-btn')+'</div><div data-md-partner></div></section>'
-  +'<section class="mood-card" aria-labelledby="mood-week-heading"><div class="mood-line"><h3 id="mood-week-heading">最近 7 天</h3>'+btn(icon('calendar')+'历史日历','data-md-action="history" aria-expanded="false" aria-controls="mood-history"')+'</div><div class="mood-week" data-md-week></div></section>'
-  +'<section class="mood-card" id="mood-history" hidden data-md-history></section></section>';
+  +'</div><p class="mood-help" data-md-help></p><p class="mood-status" role="status" aria-live="polite" data-md-sheet-status></p><div data-md-received></div></section></dialog></section>';
  const $=s=>root.querySelector(s);
- const note=$('#mood-note'), status=$('[data-md-status]');
- function say(str,bad=false){status.textContent=str;status.dataset.error=String(bad);}
+ const note=$('#mood-note'), status=$('[data-md-status]'),editor=$('.mood-dialog');
+ function say(str,bad=false){status.textContent=str;status.dataset.error=String(bad);const panel=$('[data-md-sheet-status]');panel.textContent=editor.open?str:'';panel.dataset.error=String(bad);}
+ function openEditor(){if(!editor.open){editor.showModal();$('[data-md-sheet-status]').textContent='';$('#mood-edit-title').focus({preventScroll:true});}}
+ function closeEditor(){
+   if(writing||(typed&&!window.confirm('放弃这次未保存的心情？')))return;
+   touched=false;typed=false;ctx.setDirty?.(false);
+   selected=confirmed?.mood||null;message=confirmed?.description||'';note.value=message;showControls();
+   editor.close();$('[data-md-action="edit"]')?.focus({preventScroll:true});
+ }
+ function onCancel(ev){ev.preventDefault();closeEditor();}
+
  function showDate(){
   const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',hour:'2-digit',hourCycle:'h23'}).format(new Date()));
   $('[data-md-date]').textContent=(hour<12?'早上好':hour<18?'下午好':'晚上好')+' · '+dateText(day);
@@ -81,60 +91,107 @@ export function mount(root,ctx){
   note.disabled=writing;
   $('[data-md-received]').innerHTML=confirmed?.reaction?'<p class="mood-help">'+icon('heart')+' 收到回应：'+esc(warm[confirmed.reaction]||'已收到暖心回应')+'</p>':'';
  }
- function showPartner(){
-  const p=data.partner, target=$('[data-md-partner]');
-  if(!p){target.innerHTML='<p class="mood-help">'+(focus?'这条分享已不可查看。':'还没有可以查看的心情分享。')+'</p>';return;}
-  const actor=ctx.actors?.get?.(p.author_id)||'另一半';
-  target.innerHTML='<div class="mood-partner"><div class="mood-partner-face">'+moodFace(p.mood)+'</div><div><p class="mood-subline"><strong>'+esc(actor)+'</strong> · '+dateText(p.mood_day)+'</p><p class="mood-partner-title">'+esc(rowLabel(p.mood))+'</p>'+(p.description?'<p class="mood-description">'+esc(p.description)+'</p>':'')+'</div></div>'
-   +'<div class="mood-links">'+(!p.reaction?btn('暖心回应','data-md-action="warm" aria-controls="mood-reactions" aria-expanded="false"'):'<span class="mood-pill">已回应：'+esc(warm[p.reaction])+'</span>')
-   +btn('发起沟通','data-md-action="care"')+btn('创建陪伴计划','data-md-action="plan"')+'</div>'
-   +(!p.reaction?'<div class="mood-links mood-reactions" id="mood-reactions" hidden>'+Object.entries(warm).map(([k,v])=>btn(esc(v),'data-md-action="react" data-value="'+k+'"')).join('')+'</div>':'');
+ const validPeer=p=>p&&p.author_id!==ctx.user.id&&p.shared_at&&dateRE.test(p.mood_day||'')&&exists(p.mood);
+ const newest=()=>todayPeer||(validPeer(data.partner)?data.partner:null);
+ const partnerLabel=p=>ctx.actors?.get?.(p?.author_id)||'另一半';
+ function showTwin(){
+  const cur=confirmed, partner=newest(), sameDay=partner?.mood_day===day;
+  const first='<button type="button" class="mood-tile" data-md-action="edit"><span class="mood-tile-label">我的心情</span><span class="mood-tile-arrow" aria-hidden="true">›</span>'+(cur?moodFace(cur.mood):icon('heart'))+'<strong>'+esc(cur?rowLabel(cur.mood):'还没记录')+'</strong><small>'+(cur?(cur.shared_at?'已分享给对方':'仅自己可见'):'不打卡也没关系')+'</small><span class="mood-tile-foot">'+(cur?'更新心情':'写下今天')+'</span></button>';
+  const no=peerLoading?'正在读取…':peerFailed?'暂时无法查看':'今天暂无分享';
+  const second='<button type="button" class="mood-tile peer" data-md-action="open-peer" aria-expanded="'+(partyOpen&&!!openedId)+'"><span class="mood-tile-label">对方分享</span><span class="mood-tile-arrow" aria-hidden="true">›</span>'+(sameDay?moodFace(partner.mood):icon('heart'))+'<strong>'+esc(sameDay?rowLabel(partner.mood):no)+'</strong><small>'+(sameDay?'今天 · 主动分享':partner?'上次分享 · '+esc(dateText(partner.mood_day)):'只显示主动分享')+'</small><span class="mood-tile-foot">'+(sameDay?'看留言 · 回应':partner?'看上次分享':'看共享日历')+'</span></button>';
+  $('[data-md-twin]').innerHTML=first+second;
  }
- function showWeek(){
-  const own=new Map(data.recent.map(r=>[r.mood_day,r]));
-  $('[data-md-week]').innerHTML=nextDays(day).map(d=>{
-   const item=own.get(d), dayNum=Number(d.slice(8,10));
-   return '<div class="mood-week-day" aria-label="'+dateText(d)+(item?'，'+rowLabel(item.mood):'，未记录')+'">'+(item?moodFace(item.mood):'<span class="mood-empty-day" aria-hidden="true"></span>')+'<span>'+dayNum+'日</span></div>';
-  }).join('');
+ function visiblePartner(id){
+  return [todayPeer,...peerMonth,data.partner,openedDetail].find(p=>validPeer(p)&&p.id===id);
+ }
+ function showPartner(){
+  const p=visiblePartner(openedId), target=$('[data-md-partner]');
+  target.hidden=!partyOpen||(!openedId&&!peerFailed);
+  if(target.hidden){target.replaceChildren();return;}
+  const reply=currentReply(p);
+  target.innerHTML='<div class="mood-line"><h3>对方分享</h3>'+btn('收起','data-md-action="close-peer"')+'</div>'
+   +(!p?'<p class="mood-help">这条分享已不可查看。</p>':'<div class="mood-partner"><div class="mood-partner-face">'+moodFace(p.mood)+'</div><div><p class="mood-subline"><strong>'+esc(partnerLabel(p))+'</strong> · '+esc(dateText(p.mood_day))+'</p><p class="mood-partner-title">'+esc(rowLabel(p.mood))+'</p>'+(p.description?'<p class="mood-description">'+esc(p.description)+'</p>':'')+'</div></div>'
+    +'<div class="mood-links">'+(!reply?btn('暖心回应','data-md-action="warm" aria-controls="mood-reactions" aria-expanded="false"'):'<span class="mood-pill">已回应：'+esc(warm[reply])+'</span>')
+    +btn('发起沟通','data-md-action="care"')+btn('创建陪伴计划','data-md-action="plan"')+'</div>'
+    +(!reply?'<div class="mood-links mood-reactions" id="mood-reactions" hidden>'+Object.entries(warm).map(([k,v])=>btn(esc(v),'data-md-action="react" data-value="'+k+'"')).join('')+'</div>':''));
+ }
+ function currentReply(p){return p&&openedDetail?.id===p.id?openedDetail.reaction:p&&data.partner?.id===p.id?data.partner.reaction:null;}
+ async function loadDetail(id){
+  const n=++detailSeq;
+  try{
+   const v=await ctx.rpc('happiness_mood_get',{month_start:month,focus_mood:id});
+   if(!alive()||n!==detailSeq||openedId!==id)return;
+   openedDetail=validPeer(v?.partner)&&v.partner.id===id?v.partner:null;
+   if(!openedDetail){peerMonth=peerMonth.filter(x=>x.id!==id);if(todayPeer?.id===id)todayPeer=null;if(data.partner?.id===id)data.partner=null;showTwin();showHistory();}
+   showPartner();
+  }catch{
+   if(!alive()||n!==detailSeq||openedId!==id)return;
+   openedDetail=null;peerMonth=peerMonth.filter(x=>x.id!==id);if(todayPeer?.id===id)todayPeer=null;if(data.partner?.id===id)data.partner=null;showTwin();showHistory();showPartner();
+  }
+ }
+ function openPeer(p){
+  partyOpen=true;openedId=p?.id||null;openedDetail=null;
+  if(!p){partyOpen=false;range='peer';showTwin();showPartner();showHistory();$('[data-md-history]').scrollIntoView({block:'start'});return;}
+  showTwin();showPartner();$('[data-md-partner]').scrollIntoView({block:'nearest'});
+  void loadDetail(p.id);
  }
  function showHistory(){
-  const host=$('[data-md-history]'), toggler=$('[data-md-action="history"]');
-  host.hidden=!historyOpen;toggler.setAttribute('aria-expanded',String(historyOpen));
-  if(!historyOpen)return;
-  const items=new Map(data.history.map(item=>[item.mood_day,item]));
+  const host=$('[data-md-history]');
+  const mine=new Map(data.history.map(x=>[x.mood_day,x])),peerMap=new Map(peerMonth.map(x=>[x.mood_day,x]));
   const {offset,count}=monthLayout(month);
-  const focusRecord=items.get(historyTarget);
-  host.innerHTML='<div class="mood-line"><h3>历史日历</h3><span class="mood-pill">仅看我的记录</span></div><div class="mood-month">'+btn(icon('back'),'data-md-action="old" aria-label="上一个月"','mood-icon-btn')
-   +'<strong>'+esc(month.slice(0,4))+'年'+Number(month.slice(5,7))+'月</strong>'+btn(icon('forward'),'data-md-action="new" aria-label="下一个月"'+(month>=day.slice(0,7)+'-01'?' disabled':''),'mood-icon-btn')
-   +'</div><div class="mood-month-grid">'+Array.from('一二三四五六日').map(x=>'<span class="mood-week-name">'+x+'</span>').join('')+'<span aria-hidden="true"></span>'.repeat(offset)
+  const own=range!=='peer',other=range!=='mine';
+  const tabs=[['both','一起看'],['mine','我'],['peer','对方分享']].map(([v,l])=>btn(l,'data-md-action="range" data-value="'+v+'" aria-pressed="'+(range===v)+'"')).join('');
+  const mark=(m,cls)=>m?'<span class="mood-mark '+cls+'">'+moodFace(m.mood)+'</span>':'';
+  const a=own?mine.get(historyTarget):null,b=other?peerMap.get(historyTarget):null;
+  const detail=(r,isPeer)=>'<article class="mood-history-record '+(isPeer?'is-peer':'')+'"><div class="mood-line"><strong>'+(isPeer?'对方分享':'我')+' · '+esc(rowLabel(r.mood))+'</strong>'+(!isPeer?'<span class="mood-pill">'+(r.shared_at?'已分享':'仅自己可见')+'</span>':'')+'</div>'
+    +(r.description?'<p class="mood-description">'+esc(r.description)+'</p>':'')
+    +(isPeer?btn('查看并回应','data-md-action="history-peer" data-value="'+esc(r.id)+'"'):(r.reaction?'<p class="mood-help">收到回应：'+esc(warm[r.reaction])+'</p>':'')+(r.shared_at?btn('撤回分享','data-md-action="revoke" data-value="'+esc(r.id)+'"'):''))+'</article>';
+  host.innerHTML='<div class="mood-line"><h3>心情日历</h3><span class="mood-pill">只看可见记录</span></div><div class="mood-range" role="group" aria-label="日历范围">'+tabs+'</div><div class="mood-month">'+btn(icon('back'),'data-md-action="old" aria-label="上一个月"'+(month<='2000-01-01'?' disabled':''),'mood-icon-btn')
+   +'<strong>'+esc(month.slice(0,4))+' 年 '+Number(month.slice(5,7))+' 月</strong>'+btn(icon('forward'),'data-md-action="new" aria-label="下一个月"'+(month>=day.slice(0,7)+'-01'?' disabled':''),'mood-icon-btn')
+   +'</div><div class="mood-legend">'+(own?'<span><i></i>我的记录</span>':'')+(other?'<span><i class="peer"></i>对方主动分享</span>':'')+'</div><div class="mood-month-grid">'+Array.from('一二三四五六日').map(x=>'<span class="mood-week-name">'+x+'</span>').join('')+'<span aria-hidden="true"></span>'.repeat(offset)
    +Array.from({length:count},(_,i)=>{
-    const d=month.slice(0,8)+String(i+1).padStart(2,'0'), r=items.get(d);
-    return r?'<button type="button" class="mood-month-day" data-md-action="date" data-value="'+d+'" aria-label="'+dateText(d)+'，'+rowLabel(r.mood)+'" aria-pressed="'+(historyTarget===d)+'">'+moodFace(r.mood)+'<span>'+(i+1)+'</span></button>':'<span class="mood-month-day blank">'+(i+1)+'</span>';
-   }).join('')+'</div>'
-   +(focusRecord?'<article class="mood-history-record"><div class="mood-line"><strong>'+dateText(focusRecord.mood_day)+' · '+esc(rowLabel(focusRecord.mood))+'</strong><span class="mood-pill">'+(focusRecord.shared_at?'已分享':'仅自己可见')+'</span></div>'
-    +(focusRecord.description?'<p class="mood-description">'+esc(focusRecord.description)+'</p>':'')
-    +(focusRecord.reaction?'<p class="mood-help">收到回应：'+esc(warm[focusRecord.reaction])+'</p>':'')
-    +(focusRecord.shared_at?btn('撤回分享','data-md-action="revoke" data-value="'+esc(focusRecord.id)+'"'):'')
-    +'</article>':'<p class="mood-help">'+(items.size?'点有表情的一天查看详情。':'这个月还没有记录。')+'</p>');
-  if(historyFocus){historyFocus=false;host.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}
+    const d=month.slice(0,8)+String(i+1).padStart(2,'0'), x=own?mine.get(d):null,y=other?peerMap.get(d):null;
+    return '<button type="button" class="mood-month-day '+(x||y?'':'blank')+'" data-md-action="date" data-value="'+d+'" aria-label="'+dateText(d)+(x?'，我 '+rowLabel(x.mood):'')+(y?'，对方分享 '+rowLabel(y.mood):'')+(!x&&!y?'，没有可见记录':'')+'" aria-pressed="'+(historyTarget===d)+'"><span>'+(i+1)+'</span><span class="mood-marks">'+mark(x,'mine')+mark(y,'peer')+'</span></button>';
+   }).join('')+'</div><div class="mood-day-details"><strong>'+esc(dateText(historyTarget))+(historyTarget===day?' · 今天':'')+'</strong>'
+   +(a?detail(a,false):'')+(b?detail(b,true):'')+(!a&&!b?'<p class="mood-help">'+(peerLoading&&other?'正在读取可见记录…':peerFailed&&other?'暂时无法读取对方分享。':'这一天没有可见记录。')+'</p>':'')+'</div>';
  }
  function refreshDisplay(){
-  showDate();showControls(!writing);showWeek();showPartner();showHistory();
+   showDate();showControls();showTwin();showPartner();showHistory();
+   const own=new Map(data.recent.map(r=>[r.mood_day,r]));
+   $('[data-md-week]').innerHTML=nextDays(day).map(d=>{
+     const r=own.get(d);
+     return '<div class="mood-week-day" aria-label="'+dateText(d)+(r?'，'+rowLabel(r.mood):'，未记录')+'">'+(r?moodFace(r.mood):'<span class="mood-empty-day" aria-hidden="true"></span>')+'<span>'+Number(d.slice(8))+'日</span></div>';
+   }).join('');
  }
  async function refresh({quiet=false,force=false}={}){
   const mark=++seq,targetMonth=month,loadFocus=focus;
+  const currentMonth=shanghai().slice(0,7)+'-01';
+  const old=JSON.stringify([data,todayPeer,peerMonth,peerFailed]);
   try{
-   const result=await ctx.rpc('happiness_mood_get',{month_start:targetMonth,focus_mood:loadFocus});
+   const shared=m=>ctx.sharedMoods(m).then(r=>Array.isArray(r)?r.filter(validPeer):[]).catch(()=>null);
+   const list=shared(targetMonth);
+   const [result,calendar,nowList,deep]=await Promise.all([
+     ctx.rpc('happiness_mood_get',{month_start:targetMonth,focus_mood:null}),list,
+     currentMonth===targetMonth?list:shared(currentMonth),
+     loadFocus?ctx.rpc('happiness_mood_get',{month_start:targetMonth,focus_mood:loadFocus}).catch(()=>null):null
+   ]);
    if(!alive()||mark!==seq)return;
    if(!result||!dateRE.test(result.day)||!Array.isArray(result.history)||!Array.isArray(result.recent))throw Error('Invalid response');
-   const oldPartner=JSON.stringify(data.partner),oldHistory=JSON.stringify(data.history);
-   data=result;day=result.day;ready=true;
-   if(focus&&dateRE.test(result.focus_day||'')){
-    // A response message can link to my older mood, not just today's partner card.
-    focus=null;historyOpen=true;historyTarget=result.focus_day;
-    const wanted=result.focus_day.slice(0,7)+'-01';
-    historyFocus=true;
-    if(month!==wanted){month=wanted;await refresh({quiet,force});return;}
+   data=result;day=result.day;ready=true;peerLoading=false;peerFailed=calendar===null||nowList===null;
+   peerMonth=calendar||[];todayPeer=(nowList||[]).find(x=>x.mood_day===day)||null;
+   if(openedId&&!openedDetail?.mood_day?.startsWith(targetMonth.slice(0,7))&&openedDetail?.mood_day!==day){
+     // Re-check an older open sharing, even when browsing a different month.
+     if(openedId!==data.partner?.id)void loadDetail(openedId);
+   }else if(openedId&&!([todayPeer,...peerMonth,data.partner].some(x=>x?.id===openedId))){
+     openedDetail=null;detailSeq++;
+   }
+   if(loadFocus){
+    focus=null;
+    if(dateRE.test(deep?.focus_day||'')){
+      const wanted=deep.focus_day.slice(0,7)+'-01';historyTarget=deep.focus_day;
+      if(month!==wanted){month=wanted;await refresh({quiet,force});return;}
+    }else if(validPeer(deep?.partner)){partyOpen=true;openedId=deep.partner.id;openedDetail=deep.partner;}
+    else say('这条分享已不可查看。');
    }
    if(!touched||force){
     confirmed=data.recent.find(r=>r.mood_day===day)||null;
@@ -143,13 +200,14 @@ export function mount(root,ctx){
     confirmed=data.recent.find(r=>r.mood_day===day)||null;
     if(!typed&&confirmed){message=confirmed.description||'';note.value=message;}
    }
-   showDate();showControls();showWeek();
-   if(force||!quiet||oldPartner!==JSON.stringify(result.partner))showPartner();
-   if(force||!quiet||oldHistory!==JSON.stringify(result.history))showHistory();
-   if(!quiet)say('');
-  }catch(err){
+   if(partyOpen&&!openedId&&ctx.initial==='peer'){const p=newest();if(p){openedId=p.id;openedDetail=p;}}
+   const changed=old!==JSON.stringify([data,todayPeer,peerMonth,peerFailed]);
+   if(force||!quiet||changed)refreshDisplay();
+   if(calendarAction){calendarAction=false;$('.mood-month strong')?.scrollIntoView({block:'nearest'});}
+   if(!quiet&&!loadFocus)say(peerFailed?'部分分享暂时无法读取，请点刷新重试。':'',peerFailed);
+  }catch{
    if(!alive()||mark!==seq)return;
-   data.partner=null;showPartner();
+   data.partner=null;peerMonth=[];todayPeer=null;openedDetail=null;detailSeq++;peerLoading=false;peerFailed=true;refreshDisplay();
    if(!quiet)say('暂时读不到心情记录，请点刷新后重试。',true);
   }
  }
@@ -169,11 +227,12 @@ export function mount(root,ctx){
    }else if(action==='revoke'){
     await ctx.rpc('happiness_mood_revoke',{mood_id:value});if(confirmed?.id===value)confirmed=null;summary='已撤回分享。';
    }else{
-    await ctx.rpc('happiness_mood_reply',{mood_id:data.partner?.id,reaction_code:value});summary='已送出暖心回应。';
+    const p=visiblePartner(openedId);if(!p)throw Error('not visible');
+    await ctx.rpc('happiness_mood_reply',{mood_id:p.id,reaction_code:value});openedDetail={...p,reaction:value};summary='已送出暖心回应。';
    }
    if(!alive())return;
    await refresh({quiet:true,force:changesToday});
-   if(!alive())return;say(summary);if(changesToday||action==='revoke'||action==='react')void ctx.refresh?.();
+   if(!alive())return;if(action==='react')showPartner();if(changesToday){editor.close();$('[data-md-action="edit"]')?.focus({preventScroll:true});}say(summary);if(changesToday||action==='revoke'||action==='react')void ctx.refresh?.();
   }catch(error){
    if(!alive())return;
    const conflict=error?.code==='40001'||error?.status===409;
@@ -187,13 +246,18 @@ export function mount(root,ctx){
   if(!b||!root.contains(b)||b.disabled||!alive())return;
   const action=b.dataset.mdAction,value=b.dataset.value;
   if(action==='pick'&&!writing){if(selected!==value){selected=value;touched=true;ctx.setDirty?.(true);showControls(true);}return;}
-  if(action==='history'){historyOpen=!historyOpen;historyFocus=historyOpen;showHistory();if(historyOpen)void refresh();return;}
+  if(action==='edit'){openEditor();return;}
+  if(action==='close-editor'){closeEditor();return;}
+  if(action==='open-peer'){const p=newest();if(p&&partyOpen&&p.id===openedId){partyOpen=false;showTwin();showPartner();}else openPeer(p);return;}
+  if(action==='close-peer'){partyOpen=false;openedId=null;openedDetail=null;detailSeq++;showTwin();showPartner();$('[data-md-action="open-peer"]')?.focus({preventScroll:true});return;}
+  if(action==='history-peer'){openPeer(peerMonth.find(p=>p.id===value));return;}
   if(action==='refresh'){focus=null;void refresh();return;}
   if(action==='old'||action==='new'){
-   if(!historyOpen||writing)return;month=offsetMonth(month,action==='old'?-1:1);historyTarget='';
-   data.history=[];showHistory();void refresh();return;
+   if(writing)return;month=offsetMonth(month,action==='old'?-1:1);historyTarget=month===day.slice(0,7)+'-01'?day:month;
+   data.history=[];peerMonth=[];peerLoading=true;calendarAction=true;showHistory();void refresh();return;
   }
-  if(action==='date'){historyTarget=value;showHistory();$('[data-value="'+value+'"]')?.focus();return;}
+  if(action==='range'){range=value;showHistory();$('[data-md-action="range"][data-value="'+value+'"]')?.focus({preventScroll:true});return;}
+  if(action==='date'){historyTarget=value;showHistory();$('[data-md-action="date"][data-value="'+value+'"]')?.focus({preventScroll:true});return;}
   if(action==='warm'){
    const host=$('#mood-reactions');if(host){host.hidden=!host.hidden;b.setAttribute('aria-expanded',String(!host.hidden));if(!host.hidden)host.querySelector('button')?.focus();}
    return;
@@ -203,14 +267,14 @@ export function mount(root,ctx){
  }
  function input(){touched=true;typed=true;message=note.value;ctx.setDirty?.(true);}
  function interval(){if(!writing&&document.visibilityState==='visible')void refresh({quiet:true});}
- root.addEventListener('click',click);note.addEventListener('input',input);
+ root.addEventListener('click',click);note.addEventListener('input',input);editor.addEventListener('cancel',onCancel);
  const timer=setInterval(interval,20000);
  document.addEventListener('visibilitychange',interval);
  function cleanup(){
   if(!live)return;live=false;clearInterval(timer);
   document.removeEventListener('visibilitychange',interval);
-  root.removeEventListener('click',click);note.removeEventListener('input',input);
+  root.removeEventListener('click',click);note.removeEventListener('input',input);editor.removeEventListener('cancel',onCancel);if(editor.open)editor.close();
  }
  ctx.signal?.addEventListener('abort',cleanup,{once:true});
- refreshDisplay();void refresh();return cleanup;
+ refreshDisplay();if(selected)openEditor();void refresh();return cleanup;
 }

@@ -261,3 +261,16 @@ export function interactionRpc(name,body={}) {
   if(!/^happiness_[a-z0-9_]+$/.test(name))throw new Error('无效的操作。');
   return authReq('/rest/v1/rpc/'+name,{method:'POST',body});
 }
+
+// The authenticated caller remains subject to mood_read. Only a month's active
+// partner shares are requested; no secret key, write access, or policy change.
+export function sharedMoodMonth(familyId,month){
+ const actor=getUser()?.id;
+ if(!actor||!/^[a-f\d-]{36}$/i.test(familyId)||!/^\d{4}-(0[1-9]|1[0-2])-01$/.test(month))throw new Error('无法读取该月心情。');
+ const end=new Date(month+'T00:00:00Z');end.setUTCMonth(end.getUTCMonth()+1);
+ return authReq(table('happiness_moods',{
+  select:'id,author_id,mood_day,mood,description,shared_at',
+  family_id:'eq.'+familyId,author_id:'neq.'+actor,shared_at:'not.is.null',
+  and:'(mood_day.gte.'+month+',mood_day.lt.'+end.toISOString().slice(0,10)+')',order:'mood_day.asc',limit:31,
+ }));
+}

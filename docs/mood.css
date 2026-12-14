@@ -8,3 +8,38 @@
 @keyframes mood-bounce{0%{transform:translateY(3px) scale(.91);opacity:.68}58%{transform:translateY(-4px) scale(1.055)}100%{transform:none;opacity:1}}
 @media(min-width:800px){.mood-screen{grid-template-columns:repeat(2,minmax(0,1fr))}.mood-screen .mood-hero,.mood-screen .mood-status{grid-column:1/-1}.mood-screen #mood-history{grid-column:1/-1}}
 @media(prefers-reduced-motion:reduce){.mood-bounce{animation:none!important}}
+
+/* 双人首屏与共享日历：配色加形状区分，不只依赖颜色。 */
+.mood-screen.mood-flows{display:grid;grid-template-columns:minmax(0,1fr);max-width:770px;margin-inline:auto;background:transparent;padding:2px 0;gap:10px}
+.mood-topline{padding:2px 2px 4px}
+.mood-topline .mood-date{font-size:.75rem;color:#913963;font-weight:790}
+.mood-topline p:last-child{font-size:.83rem;color:var(--mood-detail)}
+.mood-twin{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.mood-screen .mood-tile{--tile-color:#80314f;--tile-bg:#ffe6f0;--tile-border:#f2d0e0;min-width:0;min-height:151px;position:relative;isolation:isolate;overflow:hidden;border:1px solid var(--tile-border);border-radius:20px;background:var(--tile-bg);color:var(--tile-color);text-align:left;display:flex;flex-direction:column;align-items:flex-start;padding:10px 11px;gap:4px;line-height:1.25}
+.mood-screen .mood-tile.peer{--tile-color:#435a93;--tile-bg:#e9eeff;--tile-border:#d8e2f8}
+.mood-screen .mood-tile::after{content:"";position:absolute;z-index:-1;right:-26px;top:-37px;width:118px;height:118px;border-radius:50%;border:1px solid #fff7;box-shadow:0 0 0 12px #fff4,0 0 0 24px #fff3;pointer-events:none}
+.mood-tile-label,.mood-tile-foot{font-size:.81rem;font-weight:790}.mood-tile-foot{margin-top:auto}
+.mood-tile-arrow{position:absolute;top:10px;right:10px;font-size:1.15rem}
+.mood-tile strong{font-size:clamp(.98rem,4.2vw,1.37rem);overflow-wrap:anywhere}
+.mood-tile small{color:inherit;font-size:.72rem}
+.mood-tile .mood-face,.mood-tile>.mood-icon{width:42px;height:42px;margin:1px 0}
+.mood-tile>.mood-icon{padding:9px;background:#fff8;border-radius:12px}
+.mood-range{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;background:#f4ecf6;border-radius:15px;padding:4px;margin:8px 0}
+.mood-screen .mood-range .mood-btn{background:transparent;border:0;padding-inline:2px}
+.mood-screen .mood-range [aria-pressed=true]{background:white;color:#88385d;box-shadow:0 1px 5px #4c294d1c}
+.mood-legend{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0;color:var(--mood-detail);font-size:.73rem}
+.mood-legend i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:4px;background:#ab4b80}
+.mood-legend i.peer{background:#6a84c6;border-radius:3px}
+.mood-screen .mood-month-day{height:44px;min-height:44px;align-content:center;font-variant-numeric:tabular-nums}
+.mood-marks{display:flex;align-items:center;justify-content:center;height:15px;gap:2px}
+.mood-mark{display:grid;place-items:center;width:14px;height:14px;border-radius:50%;background:#fac5e0}
+.mood-mark.peer{border-radius:4px;background:#c9d7ff}
+.mood-month-day .mood-mark svg{width:12px;height:12px}
+.mood-day-details{margin-top:9px;padding-top:8px;border-top:1px solid #f1e7ef}
+.mood-history-record.is-peer{background:#f1f4ff}
+.mood-dialog{width:min(calc(100% - 16px),525px);margin:auto auto max(7px,env(safe-area-inset-bottom));border:1px solid #f2dce7;border-radius:22px;padding:8px;max-height:min(83vh,83dvh);color:var(--mood-ink);background:#fff7fc;overscroll-behavior:contain}
+.mood-dialog::backdrop{background:#44284275}
+.mood-dialog .mood-compose{margin-top:8px}.mood-dialog textarea{font-size:16px}
+.inter-peer-link{display:flex;align-items:center;gap:6px;justify-content:center;margin:3px 0 0;width:100%;border:0;background:#ffffff75;color:#4a5c99;border-radius:11px;font-size:.82rem}
+.inter-peer-link .inter-icon{width:16px;height:16px}
+@media(max-width:355px){.mood-screen .mood-card{padding:9px}.mood-screen .mood-tile{padding-inline:8px}.mood-month-grid{gap:2px}.mood-mark{width:12px;height:12px}.mood-month-day .mood-mark svg{width:10px;height:10px}}
