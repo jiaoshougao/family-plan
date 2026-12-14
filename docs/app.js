@@ -1,4 +1,4 @@
-import * as api from './api.js?v=20261211-interactions2';
+import * as api from './api.js?v=20261214-remember1';
 import {interactionTitles,interactiveHome} from './interaction-home.js?v=20261211-interactions2';
 const interactionLoaders={
  mood:()=>import('./mood.js?v=20261211-interactions2'),
@@ -42,7 +42,7 @@ function clear(){
   $('app').hidden=true;$('landing').hidden=false;$('login').hidden=!api.configured;$('content').replaceChildren();$('home-overview').replaceChildren();$('feature-area').hidden=true;$('unbound-logout').hidden=!api.getUser();$('profile').hidden=true;$('profile-label').textContent='';$('header-reminders').hidden=true;$('reminder-badge').hidden=true;$('profile-panel').hidden=true;$('push-panel').hidden=true;$('profile-name').textContent='家庭成员';
   setupLink=null;$('initial-password').hidden=true;$('initial-password').reset();$('initial-email').textContent='';
   $('account-panel').hidden=true;$('change-password').reset();
-  $('login').reset();$('sync').textContent='';view='home';
+  $('login').reset();$('restore-retry').hidden=true;$('sync').textContent='';view='home';
 }
 function showSync(){ $('sync').textContent=lastRead?'上次同步 '+new Date(lastRead).toLocaleTimeString('zh-CN'):'尚未同步';}
 async function sync({force=false,quiet=false}={}){
@@ -1001,7 +1001,7 @@ $('login').addEventListener('submit',async event=>{
  event.preventDefault();
  const f=event.target, fields=new FormData(f), b=f.querySelector('button');
  b.disabled=true;status('正在登录…');
- try{await api.login(txt(fields,'email'),String(fields.get('password')||''));f.reset();await enter();}
+ try{const remember=fields.has('remember');$('restore-retry').hidden=true;const result=await api.login(txt(fields,'email'),String(fields.get('password')||''),{remember});f.reset();await enter();if(family&&remember&&!result.remembered)status('已登录，但这个浏览器不允许记住设备。关闭后需要重新登录。',true);}
  catch(err){f.elements.password.value='';status(err.message,true);}
  finally{b.disabled=false;}
 });
@@ -1017,8 +1017,9 @@ async function endSession(){
 $('logout').addEventListener('click',endSession);
 $('unbound-logout').addEventListener('click',endSession);
 api.watchUser(()=>{clear();status('登录已过期，请重新登录。',true);});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void sync({quiet:true});});
-window.addEventListener('online',()=>void sync());
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&api.checkSession())void sync({quiet:true});});
+window.addEventListener('pageshow',()=>api.checkSession());
+window.addEventListener('online',()=>{if(!$('restore-retry').hidden)void restoreDevice();else void sync();});
 window.setInterval(()=>{if(document.visibilityState==='visible')void sync({quiet:true});},12000);
 window.addEventListener('beforeunload',event=>{if(dirty||interactionDirty){event.preventDefault();event.returnValue='';}});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
@@ -1162,6 +1163,22 @@ if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('messag
  if(event.data?.type==='family-reminders'&&family)go('reminders');
 });
 
+let restoringDevice=false;
+async function restoreDevice(){
+ if(restoringDevice||setupLink||family||$('login').querySelector('button').disabled)return;
+ restoringDevice=true;
+ const retry=$('restore-retry');retry.hidden=true;
+ const button=$('login').querySelector('button');
+ button.disabled=true;status('正在检查登录状态…');
+ try{
+  if(await api.restore())await enter();
+  else{clear();status('使用夫妻账号登录。');}
+ }catch(err){
+  clear();status(err.message,true);
+  retry.hidden=Boolean([400,401,403].includes(err.status));
+ }finally{button.disabled=false;restoringDevice=false;}
+}
+$('restore-retry').addEventListener('click',()=>void restoreDevice());
 if(!api.configured)status('站点尚未接入 Supabase。部署配置完成后才能登录。');
 else {
  try{
@@ -1172,7 +1189,6 @@ else {
    const email=await api.inspectAuthLink(link.token);
    setupLink=link;$('initial-password').hidden=false;$('initial-email').textContent='正在为 '+email+' 设置密码。请确认这是你自己的账号。';
    status(link.type==='invite'?'设置家庭账号密码。':'重设家庭账号密码。');
-  }else if(await api.restore())await enter();
-  else{clear();status('使用夫妻账号登录。');}
+  }else await restoreDevice();
  }catch(err){clear();status(err.message,true);}
 }

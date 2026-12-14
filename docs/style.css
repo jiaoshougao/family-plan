@@ -503,3 +503,10 @@ body[data-panel=next] #content .surface{margin-top:14px}
 @media print{.feature-heading{display:none!important}}
 
 .fund-orbits{opacity:.6}
+
+/* Login choice is local to a browser/PWA and deliberately opt-in. */
+#login .remember-check{display:flex;gap:10px;align-items:center;min-height:52px;margin:10px 0 6px;padding:8px 10px;border:1px solid var(--line);border-radius:14px;background:#fbf7ff;cursor:pointer}
+#login .remember-check input{margin:0;inline-size:19px;block-size:19px;min-height:0;flex:none;accent-color:#a23466}
+#login .remember-check strong,#login .remember-check small{display:block}
+#login .remember-check strong{font-size:.89rem}
+#login #restore-retry{margin:4px 0}

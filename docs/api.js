@@ -11,19 +11,50 @@ export function validatedConfig(raw) {
 }
 const c=validatedConfig(config);
 export const configured=Boolean(c);
+const DAY=86400000, REMEMBER_FOR=30*DAY;
+const rememberKey='family-plan:remember-v1:'+(c?.url||'');
+const access=(name,fn,fallback=null)=>{try{return fn(window[name]);}catch{return fallback;}};
+const load=(name,key)=>access(name,s=>JSON.parse(s.getItem(key)||'null'));
+const validToken=value=>typeof value==='string'&&value.length>0&&value.length<=8192;
+const readRemember=()=>{
+ const saved=load('localStorage',rememberKey);
+ return saved?.host===c?.url&&validToken(saved.refresh_token)&&typeof saved.id==='string'&&
+    Number.isSafeInteger(saved.until)&&saved.until<=Date.now()+REMEMBER_FOR?saved:null;
+};
+const removeStored=(type,key)=>access(type,s=>s.removeItem(key));
+const removeRemember=id=>{if(!id||readRemember()?.id===id)removeStored('localStorage',rememberKey);};
+const locked=fn=>globalThis.navigator?.locks?.request?globalThis.navigator.locks.request(rememberKey,fn):fn();
 let session=null;
 let inFlight=null;
 let sessionEpoch=0;
+let remembered=null;
 const listeners=new Set();
 export const getUser=()=>session?.user??null;
 export function watchUser(fn){listeners.add(fn);return ()=>listeners.delete(fn);}
 function setSession(next) {
-  session=next;
-  try {
-    if(next?.refresh_token)sessionStorage.setItem(sessionKey,JSON.stringify({host:c.url,refresh_token:next.refresh_token}));
-    else sessionStorage.removeItem(sessionKey);
-  } catch {}
+ session=next;
+ if(remembered){removeStored('sessionStorage',sessionKey);return;}
+ if(!next?.refresh_token){removeStored('sessionStorage',sessionKey);return;}
+ access('sessionStorage',s=>s.setItem(sessionKey,JSON.stringify({host:c.url,refresh_token:next.refresh_token})));
 }
+function persistRemember(token){
+ return access('localStorage',s=>{s.setItem(rememberKey,JSON.stringify({host:c.url,refresh_token:token,...remembered}));return true;},false);
+}
+function forget({notify=false,removeDevice=false}={}){
+ if(removeDevice&&remembered)removeRemember(remembered.id);
+ sessionEpoch++;remembered=null;setSession(null);
+ if(notify)listeners.forEach(fn=>fn());
+}
+function expired(){return new Error('登录已过期，请重新登录。');}
+export function checkSession(){
+ if(!remembered)return true;
+ const current=readRemember();
+ if(current?.id===remembered.id&&remembered.until>Date.now())return true;
+ forget({notify:true,removeDevice:true});return false;
+}
+if(typeof window!=='undefined')window.addEventListener('storage',event=>{
+ if(event.key===rememberKey||event.key===null)checkSession();
+});
 async function request(path,{method='GET',body,token,headers={},blob=false}={}){
   if(!c)throw new Error('站点尚未配置公开 API 参数。');
   const h={apikey:c.key,...headers};
@@ -45,37 +76,76 @@ async function request(path,{method='GET',body,token,headers={},blob=false}={}){
   const s=await r.text();return s?JSON.parse(s):null;
 }
 async function refresh(refresh_token) {
-  if(!inFlight) {
-    const epoch=sessionEpoch;
-    inFlight=request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token}})
-      .then(r=> { if(epoch===sessionEpoch){setSession(r);return r;} throw new Error('会话已更换。'); })
-      .catch(e=>{ if(epoch===sessionEpoch&&[400,401,403].includes(e.status)){setSession(null);listeners.forEach(fn=>fn());} throw e; })
-      .finally(()=>{inFlight=null;});
-  }
-  return inFlight;
+ const epoch=sessionEpoch;
+ if(inFlight?.epoch===epoch)return inFlight.promise;
+ const device=remembered;
+ const perform=async()=>{
+   if(epoch!==sessionEpoch||!checkSession())throw expired();
+   const token=device?readRemember()?.refresh_token:refresh_token;
+   if(!validToken(token))throw expired();
+   try{
+     const next=await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:token}});
+     if(epoch!==sessionEpoch||!checkSession())throw expired();
+     if(device&&!persistRemember(next.refresh_token))throw new Error('无法更新此设备的登录。请检查浏览器的存储权限。');
+     setSession(next);return next;
+   }catch(err){
+     if(epoch===sessionEpoch&&[400,401,403].includes(err.status))forget({notify:true,removeDevice:true});
+     throw err;
+   }
+ };
+ const promise=Promise.resolve().then(()=>device?locked(perform):perform()).finally(()=>{if(inFlight?.promise===promise)inFlight=null;});
+ inFlight={epoch,promise};return promise;
 }
 export async function restore() {
-  if(!c)return null;
-  let s;
-  try{s=JSON.parse(sessionStorage.getItem(sessionKey)||'null');}catch{}
-  return s?.host===c.url&&s.refresh_token?refresh(s.refresh_token):null;
+ if(!c)return null;
+ const tab=load('sessionStorage',sessionKey);
+ if(tab?.host===c.url&&validToken(tab.refresh_token)){remembered=null;return refresh(tab.refresh_token);}
+ const stored=readRemember();
+ if(!stored||stored.until<=Date.now()){
+   // Remove malformed or expired local state, never send an expired credential.
+   if(stored)removeRemember(stored.id);
+   else if(!readRemember())removeStored('localStorage',rememberKey);
+   return null;
+ }
+ remembered={id:stored.id,until:stored.until};
+ return refresh(stored.refresh_token);
 }
-export async function login(email,password){
-  const epoch=++sessionEpoch;
-  const s=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}});
-  if(epoch===sessionEpoch)setSession(s);
-  return s;
+export async function login(email,password,{remember=false}={}){
+ const epoch=++sessionEpoch;
+ const next=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}});
+ return locked(()=>{
+   if(epoch!==sessionEpoch)throw expired();
+   // An explicit sign-in replaces the previously remembered account in this browser.
+   removeRemember();
+   remembered=remember?{id:crypto.randomUUID(),until:Date.now()+REMEMBER_FOR}:null;
+   if(remembered&&!persistRemember(next.refresh_token))remembered=null;
+   setSession(next);
+   return {remembered:Boolean(remembered)};
+ });
 }
 export async function logout() {
-  const token=session?.access_token;
-  sessionEpoch++;setSession(null);
-  if(token)await request('/auth/v1/logout?scope=local',{method:'POST',token});
+ const token=session?.access_token;
+ // Clear immediately so a racing refresh cannot re-create a signed-out device.
+ forget({removeDevice:true});
+ if(token)await request('/auth/v1/logout?scope=local',{method:'POST',token});
 }
 async function authReq(path,o={}) {
-  if(!session)throw new Error('请先登录。');
-  if(Number(session.expires_at)*1000<Date.now()+30000)await refresh(session.refresh_token);
-  try{return await request(path,{...o,token:session.access_token});}
-  catch(e){if(e.status!==401||!session?.refresh_token)throw e;await refresh(session.refresh_token);return request(path,{...o,token:session.access_token});}
+ if(!checkSession()||!session)throw expired();
+ const epoch=sessionEpoch;
+ if(Number(session.expires_at)*1000<Date.now()+30000)await refresh(session.refresh_token);
+ if(epoch!==sessionEpoch||!checkSession()||!session)throw expired();
+ try{
+   const data=await request(path,{...o,token:session.access_token});
+   if(epoch!==sessionEpoch||!checkSession())throw expired();
+   return data;
+ }catch(err){
+   if(err.status!==401||epoch!==sessionEpoch||!session?.refresh_token)throw err;
+   await refresh(session.refresh_token);
+   if(epoch!==sessionEpoch||!checkSession()||!session)throw expired();
+   const data=await request(path,{...o,token:session.access_token});
+   if(epoch!==sessionEpoch||!checkSession())throw expired();
+   return data;
+ }
 }
 const table = (name,p={})=>'/rest/v1/'+name+'?'+new URLSearchParams(p);
 const ent=p=>table('happiness_entries',p);
@@ -148,10 +218,13 @@ export async function changePassword(oldPassword,password){
   if(oldPassword===password)throw new Error('新密码不能与当前密码相同。');
   const email=session?.user?.email;
   if(!email)throw new Error('无法确认当前账号，请先重新登录。');
+  if(!checkSession())throw expired();
+  const epoch=sessionEpoch;
   const s=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password:oldPassword}});
-  if(s?.user?.id!==session?.user?.id)throw new Error('当前登录账号已更换。');
-  setSession(s);
-  return authReq('/auth/v1/user',{method:'PUT',body:{password}});
+  if(epoch!==sessionEpoch||!checkSession()||s?.user?.id!==session?.user?.id)throw expired();
+  const user=await request('/auth/v1/user',{method:'PUT',token:s.access_token,body:{password}});
+  try{await request('/auth/v1/logout?scope=local',{method:'POST',token:s.access_token});}catch{}
+  return user;
 }
 
 // Dormant until the authenticated Edge Function returns its public VAPID key.
