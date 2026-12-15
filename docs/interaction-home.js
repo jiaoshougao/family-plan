@@ -1,4 +1,4 @@
-export const interactionTitles={mood:'今日心情',blindbox:'幸福盲盒',talk:'每周夫妻谈心'};
+export const interactionTitles={period:'经期日历',mood:'今日心情',blindbox:'幸福盲盒',talk:'每周夫妻谈心'};
 const moods=[['happy','幸福','#FFBBD1'],['joy','开心','#FFD08A'],['calm','平静','#FFE39D'],['hurt','委屈','#D8C5FF'],['angry','生气','#FFADB0']];
 const icons={
  gift:'<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12m0-12C4 8 5 2 8 3c2 1 4 5 4 5Zm0 0c8 0 7-6 4-5-2 1-4 5-4 5Z"/>',

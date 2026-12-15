@@ -1,6 +1,7 @@
 import * as api from './api.js?v=20261214-mood2';
-import {interactionTitles,interactiveHome} from './interaction-home.js?v=20261214-mood2';
+import {interactionTitles,interactiveHome} from './interaction-home.js?v=20261215-period1';
 const interactionLoaders={
+ period:()=>import('./period.js?v=20261215-period1'),
  mood:()=>import('./mood.js?v=20261214-mood2'),
  blindbox:()=>import('./blindbox.js?v=20261211-interactions2'),
  talk:()=>import('./talk.js?v=20261211-interactions2'),
@@ -102,6 +103,7 @@ const section=(title,body,cls='')=>'<section class="surface '+cls+'"><h2>'+e(tit
 const byDate=(a,b)=>(a.record_date||a.data?.date||'').localeCompare(b.record_date||b.data?.date||'');
 const empty='<p class="muted">还没有记录。</p>';
 const icons={
+ drop:'<path d="M12 2.5C10 6 5.5 10.5 5.5 14.4a6.5 6.5 0 0 0 13 0C18.5 10.5 14 6 12 2.5Z"/>',
  home:'<path d="M3 11l9-7 9 7M5.5 10v10h13V10m-8.5 10v-6h4v6"/>',
  calendar:'<rect x="3.5" y="5.5" width="17" height="15" rx="3"/><path d="M7.5 3.5v4m9-4v4m-13 3h17m-11 5 2 2 4-4"/>',
  heart:'<path d="M20.8 8.6c0 4.2-8.8 10-8.8 10S3.2 12.8 3.2 8.6a4.6 4.6 0 0 1 8.8-1.7 4.6 4.6 0 0 1 8.8 1.7Z"/>',
@@ -126,6 +128,7 @@ const icons={
 };
 const glyph=name=>'<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true">'+icons[name]+'</svg>';
 const features=[
+ ['period','经期日历','drop','rose','记录开始和结束'],
  ['care','沟通与关怀','care','rose','谈谈心，记录跟进'],
  ['activity','出游与惊喜','travel','blue','查旅行、约会与计划'],
  ['surprise','秘密惊喜','gift','gold','只对自己可见'],
@@ -158,7 +161,7 @@ function badge(items){
   return n;
 }
 const shortDate=d=>{const s=String(d||'').slice(0,10).split('-');return s.length===3?Number(s[1])+'月'+Number(s[2])+'日':'';};
-const featureOrder=['plan','expense','wish','care','activity','surprise','photo','anniversary'];
+const featureOrder=['plan','expense','wish','care','activity','surprise','photo','anniversary','period'];
 function shortcuts(ids){
  return ids.map(id=>{
    const [,label,icon,tone]=features.find(f=>f[0]===id);
@@ -518,6 +521,7 @@ const preferenceNames={
 const noticeCategory={mood:'今日心情',talk:'每周夫妻谈心',plans:'计划',care:'沟通与关怀',dates:'生日与纪念日',fund:'幸福基金',checkin:'陪伴打卡',album:'相册',wishes:'心愿',surprise:'你的私密惊喜'};
 const noticeVerb={created:'新增了',edited:'更新了',removed:'移除了',completed:'完成了',rescheduled:'改期了：',followed:'补充了跟进：',checked:'更新了',shared:'分享了'};
 function noticeTitle(n){
+ if(n.category==='period')return n.verb==='period_self'&&/^[1-7]$/.test(n.milestone)?'经期提醒：距离预估提醒基准还有 '+n.milestone+' 天。':'经期提醒：这几天可以多关心一下对方。';
  if(n.verb==='due')return n.milestone==='care_today'?'今天有待跟进事项':(n.category==='surprise'?'仅自己可见 · ':'')+(preferenceNames[n.milestone]?.[0]||'事项到期');
  const who=actors.get(n.actor_id)||'另一位家庭成员';
  if(n.category==='mood')return n.verb==='mood_reply'||n.verb==='mood_response'?who+'给了你一个暖心回应':who+'分享了今天的心情';
@@ -1003,7 +1007,7 @@ $('content').addEventListener('click',event=>{
    if(!n)return;
    if(!n.read_at)void api.markNotice(n.id).then(()=>sync({quiet:true})).catch(()=>status('无法标记已读，请重试。',true));
    if(n.entry_id&&rendered.has(n.entry_id))b.dataset.jump=n.entry_id;
-   else{if(n.verb!=='removed'){go(noticeView[n.category]||'reminders',{initial:['mood','talk'].includes(n.category)?n.entry_id:null});}return;}
+   else{if(n.category==='period'){if(n.verb==='period_self')go('period');return;}if(n.verb!=='removed'){go(noticeView[n.category]||'reminders',{initial:['mood','talk'].includes(n.category)?n.entry_id:null});}return;}
  }
  if(b.dataset.jump){jump(b.dataset.jump);return;}
  if(b.dataset.journalFilter){
