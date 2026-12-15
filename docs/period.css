@@ -15,3 +15,9 @@
 .pc-shell .pc-toast{position:fixed;z-index:20;bottom:calc(85px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);color:white;background:#532039;border-radius:999px;padding:9px 15px;font-size:14px;text-align:center;max-width:calc(100% - 25px)}
 @media(max-width:355px){.pc-shell .pc-box{padding-left:8px;padding-right:8px}.pc-shell .pc-status strong{font-size:14px}}
 
+/* Keep the one-tap record control visible above the existing mobile navigation. */
+@media(max-width:709px){
+ body[data-panel=period] .shell{padding-bottom:calc(151px + env(safe-area-inset-bottom))}
+ .pc-shell .pc-actions{position:fixed;z-index:8;bottom:calc(59px + env(safe-area-inset-bottom));left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));margin-inline:auto;max-width:660px;background:#fff9fc;border:1px solid var(--pc-edge);border-radius:17px;padding:5px;box-shadow:0 5px 19px #603a5725}
+ .pc-shell .pc-toast{bottom:calc(125px + env(safe-area-inset-bottom))}
+}
