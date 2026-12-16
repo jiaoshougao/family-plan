@@ -3,7 +3,8 @@ import json, re
 from pathlib import Path
 base=Path(__file__).resolve().parents[1]/'docs'
 expected={'.nojekyll','api.js','app.js','config.js','icon-192.png','icon-512.png','icon.svg','index.html','manifest.webmanifest','model.js','style.css','sw.js'}
-expected.update({'talk.css', 'blindbox-catalog.js', 'talk.js', 'mood.css', 'blindbox.css', 'blindbox.js', 'mood.js', 'interaction-home.css', 'talk-topics.js', 'interaction-home.js'})
+expected.update({'talk.css', 'blindbox-catalog.js', 'talk.js', 'mood.css', 'blindbox.css', 'blindbox.js', 'mood.js', 'interaction-home.css', 'talk-topics.js', 'interaction-home.js','period.js','period.css'})
+expected.update({'icon-letter.svg','icon-letter-180.png','icon-letter-192.png','icon-letter-512.png'})
 assert {p.name for p in base.iterdir()}==expected, 'Unexpected files in published directory; stop release.'
 for p in base.iterdir():
  assert p.is_file() and not p.is_symlink()
