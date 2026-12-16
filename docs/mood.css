@@ -55,3 +55,14 @@
 .mood-picture img{display:block;width:100%;max-height:310px;object-fit:contain}
 .mood-photo-section .mood-links{margin-top:.45rem}
 .mood-picker .mood-choice{background:#fff4f8}
+
+/* The mood editor is a subpage, not another section under tab navigation. */
+body[data-panel=mood]:has(.mood-editor:not([hidden])) :is(.feature-heading,.bottom-nav){display:none}
+body[data-panel=mood]:has(.mood-editor:not([hidden])) .shell{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.mood-editor .mood-card{border-radius:22px}
+.mood-editor [data-md-photo-compose]:has(.mood-picture){display:grid;grid-template-columns:minmax(0,6rem) minmax(0,1fr);align-items:center;gap:.72rem}
+.mood-editor [data-md-photo-compose] .mood-picture{margin:0}
+.mood-editor [data-md-photo-compose] .mood-picture img{height:4.65rem;object-fit:cover}
+.mood-editor [data-md-photo-compose] .mood-links{margin-top:0}
+.mood-screen .mood-editor .mood-primary{background:#f76695;border-color:#f76695;color:#36102a}
+.mood-editor .mood-actions .mood-btn{min-height:48px}
