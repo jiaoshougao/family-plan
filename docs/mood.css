@@ -43,3 +43,15 @@
 .inter-peer-link{display:flex;align-items:center;gap:6px;justify-content:center;margin:3px 0 0;width:100%;border:0;background:#ffffff75;color:#4a5c99;border-radius:11px;font-size:.82rem}
 .inter-peer-link .inter-icon{width:16px;height:16px}
 @media(max-width:355px){.mood-screen .mood-card{padding:9px}.mood-screen .mood-tile{padding-inline:8px}.mood-month-grid{gap:2px}.mood-mark{width:12px;height:12px}.mood-month-day .mood-mark svg{width:10px;height:10px}}
+.mood-editor{grid-column:1/-1;display:grid;gap:.75rem;max-width:46rem;width:100%;margin-inline:auto}
+.mood-screen .mood-editor-back{justify-self:start;background:#fff;color:var(--mood-cta);padding-inline:.75rem;min-height:40px}
+.mood-editor .mood-head{min-height:86px}
+.mood-editor .mood-selected-label{color:var(--mood-cta);font-weight:750;margin-top:.35rem}
+.mood-screen .mood-picker{grid-column:1/-1;background:#fff}
+.mood-photo-section{display:grid;gap:.6rem;background:#fff}
+.mood-photo-select{border:1.5px dashed #c895b1!important;background:#fff7fb!important;min-height:68px!important;width:100%}
+.mood-picture{margin:.45rem 0;max-width:100%;border-radius:13px;background:#fff3f8;overflow:hidden}
+.mood-picture:has(small){padding:.6rem}
+.mood-picture img{display:block;width:100%;max-height:310px;object-fit:contain}
+.mood-photo-section .mood-links{margin-top:.45rem}
+.mood-picker .mood-choice{background:#fff4f8}

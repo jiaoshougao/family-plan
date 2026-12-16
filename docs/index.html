@@ -10,7 +10,7 @@
 <title>我们的幸福计划</title>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./icon-192.png"><link rel="stylesheet" href="./style.css?v=20261214-nav1">
-<link rel="stylesheet" href="./interaction-home.css?v=20261211-interactions2"><link rel="stylesheet" href="./period.css?v=20261215-period1a"><link rel="stylesheet" href="./mood.css?v=20261214-mood2"><link rel="stylesheet" href="./blindbox.css?v=20261211-interactions2"><link rel="stylesheet" href="./talk.css?v=20261211-interactions2">
+<link rel="stylesheet" href="./interaction-home.css?v=20261211-interactions2"><link rel="stylesheet" href="./period.css?v=20261215-period1a"><link rel="stylesheet" href="./mood.css?v=20261216-notice2"><link rel="stylesheet" href="./blindbox.css?v=20261211-interactions2"><link rel="stylesheet" href="./talk.css?v=20261211-interactions2">
 </head><body>
 <main class="shell">
   <header class="brand">
@@ -43,7 +43,14 @@
     <section id="profile-panel" class="surface profile-panel" hidden><div><small>当前登录</small><h2 id="profile-name">家庭成员</h2></div><div class="actions"><button type="button" id="account" class="quiet">改密码</button><button type="button" id="logout" class="quiet">退出</button></div></section>
     <section id="push-panel" class="surface no-print" hidden>
       <h2>手机推送</h2><p id="push-status" role="status">站内提醒始终可用。</p>
-      <small>通知只会提示有提醒，不显示约会、惊喜或沟通内容。主动退出此设备会关闭订阅；仅关闭网页或应用不会。</small>
+      <small>主动退出此设备会关闭订阅；仅关闭网页或应用不会。</small>
+      <form id="push-preview" hidden>
+        <fieldset><legend>本机通知预览</legend>
+          <label class="check-row"><input id="push-preview-enabled" type="checkbox">本机显示详细摘要</label>
+          <small>仅共享心情、夫妻谈心和沟通关怀。已分享的状态与跟进时间可能显示在锁屏；不含照片、心情备注、谈心回答或沟通原文。已送达的通知不会撤回。</small>
+          <div class="actions"><button type="submit" class="quiet">保存本机预览</button></div><p id="push-preview-state" role="status"></p>
+        </fieldset>
+      </form>
       <form id="notification-preferences" hidden>
         <h3>这个账号接收哪些手机推送？</h3>
         <p class="muted">修改只影响手机推送。共享操作仍会进入对方的站内消息。</p>
@@ -70,5 +77,5 @@
     <footer><span id="sync"></span><button id="refresh" class="quiet" type="button">同步</button></footer>
   </div>
 </main>
-<script type="module" src="./app.js?v=20261215-period1"></script>
+<script type="module" src="./app.js?v=20261216-notice2"></script>
 </body></html>

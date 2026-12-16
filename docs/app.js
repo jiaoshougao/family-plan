@@ -1,14 +1,28 @@
-import * as api from './api.js?v=20261214-mood2';
+import * as api from './api.js?v=20261216-notice2';
 import {interactionTitles,interactiveHome} from './interaction-home.js?v=20261215-period1';
 const interactionLoaders={
  period:()=>import('./period.js?v=20261215-period1'),
- mood:()=>import('./mood.js?v=20261214-mood2'),
+ mood:()=>import('./mood.js?v=20261216-notice2'),
  blindbox:()=>import('./blindbox.js?v=20261211-interactions2'),
  talk:()=>import('./talk.js?v=20261211-interactions2'),
 };
 import {tasks, themes, kinds, yearId, monthId, yearDefault, monthDefault, toCents, metrics, fmt, today, pad, isDate, isLegacy, reminderItems, backupRows, photoTypeFromBytes,photoTypes} from './model.js';
 const $=id=>document.getElementById(id);
-const reminderLaunch=new URLSearchParams(location.search).get('view')==='reminders';
+const launchParams=new URLSearchParams(location.search);
+const normNoticeId=v=>{
+ if(typeof v!=='string')return null;
+ const hex=v.toLowerCase();
+ if(/^[a-f0-9]{32}$/.test(hex))return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,'$1-$2-$3-$4-$5');
+ return /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(hex)?hex:null;
+};
+let reminderLaunch=launchParams.get('view')==='reminders';
+let launchNotice=reminderLaunch?normNoticeId(launchParams.get('notice')):null;
+let noticeOpenSeq=0;
+function cleanNoticeUrl(){
+ const u=new URL(location.href);if(u.searchParams.get('view')!=='reminders')return;
+ u.searchParams.delete('view');u.searchParams.delete('notice');
+ history.replaceState(history.state,'',u.pathname+u.search+u.hash);
+}
 const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const levels=[
  ['日常不愉快','当天','先倾听，分担家务，明确要解决的问题。对方愿意的话，准备 0–100 元小惊喜。'],
@@ -39,7 +53,7 @@ function status(msg,bad=false){for(const id of ['status','feature-status']){$(id
 function revoke(){for(const url of urls)URL.revokeObjectURL(url);urls.clear();}
 function clear(){
   disposeInteraction();interactionInitial=null;talkUpcoming=null;nextUpcomingRead=0;openCards.clear();journalFilter='all';wishFilter='all';careFilter='all';clearWishSheet();clearCareSheet();clearEntrySheet();recentFilter='all';planMode='month';planAll=false;budgetOpen=false;expenseRange='month';
-  epoch++;family=null;rows=[];notices=[];noticeUnread=0;noticeOK=false;$('notification-preferences').hidden=true;actors.clear();quickKind='';remindersOpened=0;busy=false;dirty=false;editSnapshot=null;rendered.clear();lastRead=0;revoke();
+  epoch++;family=null;rows=[];notices=[];noticeUnread=0;noticeOK=false;$('notification-preferences').hidden=true;$('push-preview').hidden=true;noticeOpenSeq++;actors.clear();quickKind='';remindersOpened=0;busy=false;dirty=false;editSnapshot=null;rendered.clear();lastRead=0;revoke();
   $('app').hidden=true;$('landing').hidden=false;$('login').hidden=!api.configured;$('content').replaceChildren();$('home-overview').replaceChildren();$('feature-area').hidden=true;$('unbound-logout').hidden=!api.getUser();$('profile').hidden=true;$('profile-label').textContent='';$('header-reminders').hidden=true;$('reminder-badge').hidden=true;$('profile-panel').hidden=true;$('push-panel').hidden=true;$('profile-name').textContent='家庭成员';
   setupLink=null;$('initial-password').hidden=true;$('initial-password').reset();$('initial-email').textContent='';
   $('account-panel').hidden=true;$('change-password').reset();
@@ -87,7 +101,11 @@ async function enter(){
   $('profile').setAttribute('aria-label','当前登录：'+nickname+'，打开我的');$('profile').hidden=false;
   $('header-reminders').hidden=false;$('landing').hidden=true;$('app').hidden=false;
   render();await sync({force:true});
-  if(reminderLaunch&&view==='reminders'&&stamp===epoch)$('feature-area').scrollIntoView({block:'start'});
+  if(reminderLaunch&&view==='reminders'&&stamp===epoch){
+   $('feature-area').scrollIntoView({block:'start'});
+   reminderLaunch=false;const id=launchNotice;launchNotice=null;cleanNoticeUrl();
+   if(id)await openPhoneNotice(id);
+  }
 }
 function attribution(r){
   if(!r?.id)return '';
@@ -514,7 +532,7 @@ function backup(){
 }
 const preferenceNames={
  plan_changes:['计划、约会与出游变更',true],care:['沟通与关怀',true],date_changes:['生日与纪念日变更',true],
- fund:['幸福基金',false],checkin:['陪伴打卡',false],album:['幸福相册',false],wishes:['心愿清单',false],surprise:['我自己的私密惊喜',true],mood_care:['心情关怀',true],talk:['每周谈心与后续行动',true],
+ fund:['幸福基金',false],checkin:['陪伴打卡',false],album:['幸福相册',false],wishes:['心愿清单',false],surprise:['我自己的私密惊喜',true],mood_care:['共享心情与关怀',true],talk:['每周谈心与后续行动',true],
  plan_3d:['计划提前 3 天',true],plan_1d:['计划提前 1 天',true],plan_today:['计划当天',true],plan_1h:['计划提前 1 小时（需填写时间）',true],
  date_7d:['纪念日提前 7 天',true],date_3d:['纪念日提前 3 天',true],date_1d:['纪念日提前 1 天',true],date_today:['纪念日当天',true]
 };
@@ -525,7 +543,7 @@ function noticeTitle(n){
  if(n.verb==='due')return n.milestone==='care_today'?'今天有待跟进事项':(n.category==='surprise'?'仅自己可见 · ':'')+(preferenceNames[n.milestone]?.[0]||'事项到期');
  const who=actors.get(n.actor_id)||'另一位家庭成员';
  if(n.category==='mood')return n.verb==='mood_reply'||n.verb==='mood_response'?who+'给了你一个暖心回应':who+'分享了今天的心情';
- if(n.category==='talk')return n.verb==='talk_due'?'给彼此留一点谈心时间':n.verb==='talk_action_due'?'有一件谈心后续行动到期':'每周谈心有更新';
+ if(n.category==='talk')return n.verb==='talk_ready'?'你们都已分享，可以看彼此的回答了':n.verb==='talk_due'?'给彼此留一点谈心时间':n.verb==='talk_action_due'?'有一件谈心后续行动到期':'每周谈心有更新';
  if(n.category==='album'&&n.verb==='created')return who+'上传了 '+n.items+' 张照片';
  if(n.verb==='completed'&&n.category==='care')return who+'标记了一条沟通记录为已解决';
  return who+noticeVerb[n.verb]+(noticeCategory[n.category]||'记录');
@@ -585,7 +603,15 @@ function drawInteraction(name){
    initial:interactionInitial,go:(name,opts)=>{if(valid())go(name,opts);},
    refresh:()=>valid()?sync({quiet:true}):Promise.resolve(),
    status:(message,error)=>{if(valid())status(message,error);},
-   setDirty:value=>{if(valid())interactionDirty=Boolean(value);}
+   setDirty:value=>{if(valid())interactionDirty=Boolean(value);},
+   moodPhoto:api.moodPhoto,
+   onBack:fn=>{if(valid())scope.back=typeof fn==='function'?fn:null;},
+   openSubpage:()=>{if(valid()&&!scope.subpage&&history.state?.familyNav===navRun&&!history.state?.subpage){
+     scope.subpage=true;history.pushState({...navState(),subpage:true},'');
+   }},
+   closeSubpage:()=>{
+     if(valid()&&scope.subpage&&history.state?.subpage&&history.state?.familyNav===navRun)history.back();
+   }
  };
  interactionInitial=null;
  void interactionLoaders[name]().then(async module=>{
@@ -669,6 +695,13 @@ window.addEventListener('popstate',event=>{
  const to=event.state;
  if(to?.familyNav!==navRun||!navFrames.has(to.key))return;
  if(to.key===navKey){
+   const scope=activeInteraction;
+   if(scope?.subpage&&!to.subpage){
+     if(scope.back?.()===false){history.forward();return;}
+     scope.subpage=false;
+     return;
+   }
+   if(to.subpage&&!scope?.subpage){history.replaceState(navState(),'');return;}
    if(!to.sheet&&anySheet()){
      if(busy||(dirty&&!confirm('放弃未保存的编辑？'))){history.forward();return;}
      const spot=sheetAnchor;dirty=false;editSnapshot=null;clearWishSheet();clearCareSheet();clearEntrySheet();restoreAnchor(spot,true);
@@ -1123,6 +1156,7 @@ $('initial-password').addEventListener('submit',async event=>{
  }catch(err){status(err.message,true);}finally{f.reset();b.disabled=false;}
 });
 const panel=$('push-panel'),pushStatus=$('push-status');
+const previewForm=$('push-preview'),previewToggle=$('push-preview-enabled'),previewState=$('push-preview-state');
 const preferencesForm=$('notification-preferences');
 function prefsFields(entries,values){
  return entries.map(([name,[label,fallback]])=>input(name,label,'checkbox',values[name]??fallback)).join('');
@@ -1163,7 +1197,7 @@ function decodePushKey(key){
 }
 async function refreshPush(){
  const stamp=epoch;
- pushKey=null;
+ pushKey=null;previewForm.hidden=true;
  if(!('Notification' in window)||!('PushManager' in window)||!('serviceWorker' in navigator)){
    pushStatus.textContent='这台设备的当前打开方式不支持手机推送。iPhone 请先添加到主屏幕，再从桌面打开。';return;
  }
@@ -1176,9 +1210,15 @@ async function refreshPush(){
    const sub=await registration.pushManager.getSubscription();
    if(stamp!==epoch)return;
    pushRegistration=registration;pushKey=key;
-   pushStatus.textContent=sub?'此设备已订阅。推送不会显示记录详情。':'此设备尚未开启手机推送。站内提醒不受影响。';
+   pushStatus.textContent=sub?'此设备已订阅。':'此设备尚未开启手机推送。站内提醒不受影响。';
    $('push-enable').hidden=Boolean(sub);
    $('push-disable').hidden=!sub;$('push-test').hidden=!sub;
+   if(sub){
+     const pref=await api.pushAction('preview_get',{endpoint:sub.endpoint}).catch(()=>null);
+     if(stamp!==epoch||!pref||typeof pref.enabled!=='boolean')return;
+     previewToggle.checked=pref.enabled;previewState.textContent=pref.enabled?'本机已开启详细摘要。':'本机仅显示通用提醒。';
+     previewForm.hidden=false;
+   }
  }catch{
    if(stamp===epoch){
      pushStatus.textContent='手机推送暂未就绪。可继续使用站内提醒。';
@@ -1205,6 +1245,25 @@ async function pushWork(fn){
  catch(err){if(stamp===epoch)pushStatus.textContent=err.status===429?'测试消息发送过于频繁，两分钟后再试。':err.message||'推送操作失败，请稍后重试。';}
  finally{pushBusy=false;panel.querySelectorAll('button').forEach(b=>b.disabled=false);}
 }
+previewForm.addEventListener('submit',event=>{
+ event.preventDefault();
+ void pushWork(async stamp=>{
+   const sub=await pushRegistration?.pushManager.getSubscription();
+   if(!sub)throw new Error('请先开启本机推送。');
+   const requested=previewToggle.checked;
+   previewToggle.disabled=true;
+   try{
+     const result=await api.pushAction('preview_set',{endpoint:sub.endpoint,enabled:requested});
+     if(stamp===epoch&&typeof result.enabled==='boolean'){
+       previewToggle.checked=result.enabled;
+       previewState.textContent=result.enabled?'已保存：本机显示详细摘要。':'已保存：本机仅显示通用提醒。';
+     }
+   }catch(err){
+     if(stamp===epoch)previewState.textContent='暂未保存，设置未确认。可重试。';
+     throw err;
+   }finally{previewToggle.disabled=false;}
+ });
+});
 $('push-enable').addEventListener('click',()=>void pushWork(async stamp=>{
  if(!pushKey||!pushRegistration)throw new Error('推送服务暂未就绪。');
  const permission=await Notification.requestPermission();
@@ -1224,8 +1283,37 @@ $('push-test').addEventListener('click',()=>void pushWork(async stamp=>{
  await api.pushAction('test',{endpoint:sub.endpoint});
  if(stamp===epoch)pushStatus.textContent='已请求发送测试提醒。请检查设备的通知；实际送达取决于系统设置。';
 }));
+async function openPhoneNotice(id){
+ if(!family)return;
+ const stamp=epoch,seq=++noticeOpenSeq,owner=family.id;
+ const still=()=>stamp===epoch&&noticeOpenSeq===seq&&family?.id===owner&&view==='reminders';
+ try{
+   const n=await api.noticeById(id);
+   if(!still())return;
+   if(!n){status('这条消息已不可查看。');return;}
+   if(!n.read_at)void api.markNotice(n.id).then(()=>sync({quiet:true})).catch(()=>{});
+   if(n.category==='mood'&&/^mood:[a-f0-9-]{36}$/i.test(n.entry_id||'')){
+     // The mood page fetches the target with this caller's current mood visibility rules.
+     go('mood',{initial:n.entry_id});return;
+   }
+   if(n.category==='talk'){
+     go('talk',{initial:/^talk:[a-f0-9-]{36}$/i.test(n.entry_id||'')?n.entry_id:null});return;
+   }
+   if(n.category==='care'&&n.verb!=='removed'&&n.entry_id){
+     const row=await api.noticeCareEntry(n.entry_id,owner);
+     if(!still())return;
+     if(!row||row.private){status('这条记录已不可查看。');return;}
+     rows=[...rows.filter(x=>x.id!==row.id),row];rendered.set(row.id,row);jump(row.id);
+   }
+   // All other categories retain inbox navigation; care-only health notices never deep link.
+ }catch{if(still())status('暂时无法查看这条消息，请稍后打开消息中心。',true);}
+}
 if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',event=>{
- if(event.data?.type==='family-reminders'&&family)go('reminders');
+ if(event.data?.type!=='family-reminders')return;
+ const id=normNoticeId(event.data.notice);
+ if(!family){reminderLaunch=true;launchNotice=id;return;}
+ go('reminders');
+ if(view==='reminders'&&id)void openPhoneNotice(id);
 });
 
 let restoringDevice=false;

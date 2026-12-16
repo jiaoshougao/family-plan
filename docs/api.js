@@ -191,6 +191,18 @@ export function uploadPhoto(p,f){return authReq('/storage/v1/object/'+bucket+'/'
 export function getPhoto(p){return authReq('/storage/v1/object/authenticated/'+bucket+'/'+path(p),{blob:true});}
 export function removePhoto(p){return authReq('/storage/v1/object/'+bucket,{method:'DELETE',body:{prefixes:[p]}});}
 
+const moodBucket='happiness-mood-photos';
+const uuidRE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function moodPhotoPath(p){
+ if(typeof p!=='string'||!p.endsWith('.jpg')||p.slice(0,-4).split('/').length!==2||!p.slice(0,-4).split('/').every(x=>uuidRE.test(x)))throw new Error('图片地址无效。');
+ return path(p);
+}
+export const moodPhoto={
+ upload(p,blob){return authReq('/storage/v1/object/'+moodBucket+'/'+moodPhotoPath(p),{method:'POST',body:blob,headers:{'x-upsert':'false','cache-control':'no-store'}});},
+ get(p){return authReq('/storage/v1/object/authenticated/'+moodBucket+'/'+moodPhotoPath(p),{blob:true});},
+ remove(p){moodPhotoPath(p);return authReq('/storage/v1/object/'+moodBucket,{method:'DELETE',body:{prefixes:[p]}});}
+};
+
 export function readAuthLink(hash){
   if(!hash||hash==='#')return null;
   const fields=new URLSearchParams(hash.slice(1));
@@ -232,11 +244,19 @@ export function pushAction(action,data={}){
   return authReq('/functions/v1/family-push',{method:'POST',body:{action,...data}});
 }
 
+const noticeColumns='id,actor_id,entry_id,category,verb,milestone,items,created_at,read_at';
+export async function noticeById(id){
+ if(!uuidRE.test(id))return null;
+ const [notice]=await authReq(table('happiness_notices',{select:noticeColumns,id:'eq.'+id,limit:1}));return notice||null;
+}
+export async function noticeCareEntry(id,familyId){
+ if(!uuidRE.test(id)||!uuidRE.test(familyId))return null;
+ const [item]=await authReq(ent({select:'*',family_id:'eq.'+familyId,kind:'eq.event',id:'eq.'+id,limit:1}));return item||null;
+}
 export async function noticeInbox(){
- const current='id,actor_id,entry_id,category,verb,milestone,items,created_at,read_at';
  const get=opts=>authReq(table('happiness_notices',opts));
  const [items,total]=await Promise.all([
-  get({select:current,order:'created_at.desc,id.desc',limit:50}),
+  get({select:noticeColumns,order:'created_at.desc,id.desc',limit:50}),
   authReq('/rest/v1/rpc/happiness_notice_unread',{method:'POST',body:{}}),
  ]);
  return {items,unread:Number(total)||0};

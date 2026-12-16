@@ -45,33 +45,104 @@ function focusFrom(initial){
  const raw=initial.replace(/^mood:/,'');
  return /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(raw)?raw:null;
 }
+const photoPath=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.jpg$/;
+const picture=p=>photoPath.test(p||'')?'<div class="mood-picture" data-md-photo="'+esc(p)+'"><small>正在读取图片…</small></div>':'';
+export async function cleanMoodPhoto(file){
+ if(!file||!file.size||file.size>12*1024*1024)throw Error('请选择 12 MB 以内的图片。');
+ if(!/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type))throw Error('请选择 JPEG、PNG 或 WebP 图片；HEIC 支持取决于设备。');
+ let source=null, temp=null;
+ try{
+  if(typeof createImageBitmap==='function')try{source=await createImageBitmap(file,{imageOrientation:'from-image'});}catch{}
+  if(!source){
+   temp=URL.createObjectURL(file);const img=new Image();img.src=temp;await img.decode();source=img;
+  }
+  const w=source.naturalWidth||source.width,h=source.naturalHeight||source.height;
+  if(!w||!h||w*h>45000000)throw Error('图片尺寸过大，请先缩小图片。');
+  const factor=Math.min(1,1440/w,1440/h),canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(w*factor));canvas.height=Math.max(1,Math.round(h*factor));
+  const g=canvas.getContext('2d');g.fillStyle='white';g.fillRect(0,0,canvas.width,canvas.height);g.drawImage(source,0,0,canvas.width,canvas.height);
+  for(const quality of [.85,.7,.5]){
+   const blob=await new Promise(res=>canvas.toBlob(res,'image/jpeg',quality));
+   if(blob?.size&&blob.size<=2097152)return blob;
+  }
+  throw Error('图片压缩后仍然过大，请换一张。');
+ }finally{source?.close?.();if(temp)URL.revokeObjectURL(temp);}
+}
+
 export function mount(root,ctx){
  let day=shanghai(), month=day.slice(0,7)+'-01', selected=exists(ctx.initial)?ctx.initial:null, message='';
  let historyTarget=day, focus=focusFrom(ctx.initial), data={recent:[],history:[],partner:null};
  let peerMonth=[],todayPeer=null,openedId=null,openedDetail=null,detailSeq=0,range='both',peerFailed=false,peerLoading=true,partyOpen=ctx.initial==='peer',calendarAction=false;
  let confirmed=null, writing=false, ready=false, touched=Boolean(selected), typed=false, live=true, seq=0;
+ let inEditor=false, hasDraft=!!selected, photoEdit=false, imageBlob=null, draftUrl=null, pendingPath=null, uploadReady=false, preparing=false;
+ const photoUrls=new Set();
  function alive(){return live&&!ctx.signal?.aborted;}
  root.innerHTML='<section class="mood-screen mood-flows" aria-label="今日心情"><div class="mood-line mood-topline"><div><p class="mood-date" data-md-date></p><p>记录自己，也听听对方。</p></div>'+btn(icon('refresh')+'<span class="mood-sr">刷新心情</span>','data-md-action="refresh"','mood-icon-btn')+'</div>'
   +'<div class="mood-twin" data-md-twin></div><p class="mood-status" role="status" aria-live="polite" data-md-status>正在读取心情…</p>'
   +'<section class="mood-card mood-partner-box" aria-label="对方的心情详情" data-md-partner hidden></section>'
   +'<section class="mood-card" id="mood-history" data-md-history></section><details class="mood-card mood-footprint"><summary>我的最近 7 天心情足迹</summary><div class="mood-week" data-md-week></div></details>'
-  +'<dialog class="mood-dialog" aria-labelledby="mood-edit-title"><div class="mood-card mood-hero"><div class="mood-head"><div><h3 id="mood-edit-title" tabindex="-1">记录我的心情</h3><p>说多少都可以，不必解释。</p></div>'+btn('取消','data-md-action="close-editor"')+'</div><div class="mood-big mood-sr" aria-hidden="true" data-md-figure></div><p id="mood-choice-label" class="mood-sr">选择今天的心情</p><div class="mood-choices" role="group" aria-labelledby="mood-choice-label">'
-  +options.map(([id,label])=>'<button type="button" class="mood-choice" data-md-action="pick" data-value="'+id+'" aria-pressed="false">'+moodFace(id)+'<span>'+label+'</span></button>').join('')
-  +'</div></div><section class="mood-card mood-compose"><div class="mood-line"><label for="mood-note" id="mood-note-label">留一句心情</label><span class="mood-pill">选填</span></div><textarea id="mood-note" maxlength="1000" rows="3" placeholder="想写就写，不写也可以。"></textarea><div class="mood-actions">'
+  +'<section class="mood-editor" aria-labelledby="mood-edit-title" hidden><button type="button" class="mood-btn mood-editor-back" data-md-action="close-editor">'+icon('back')+'返回心情</button><div class="mood-card mood-hero"><div class="mood-head"><div><h3 id="mood-edit-title" tabindex="-1">记录我的心情</h3><p>说多少都可以，不必解释。</p><p class="mood-selected-label" data-md-selected></p></div><div class="mood-big" aria-hidden="true" data-md-figure></div></div></div>'
+  +'<section class="mood-card mood-compose"><div class="mood-line"><label for="mood-note" id="mood-note-label">留一句心情</label><span class="mood-pill">选填</span></div><textarea id="mood-note" maxlength="1000" rows="3" placeholder="写给此刻的自己……"></textarea></section>'
+  +'<section class="mood-card mood-photo-section" aria-labelledby="mood-photo-label"><div class="mood-line"><h3 id="mood-photo-label">添加图片</h3><span class="mood-pill">选填 · 1 张</span></div><div data-md-photo-compose></div><input type="file" id="mood-photo-input" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" hidden><p class="mood-help">图片只随这条心情显示，不会进入手机通知。</p></section>'
+  +'<section class="mood-card mood-compose"><div class="mood-actions">'
   +btn(icon('lock')+'只记给自己','data-md-action="save"')+btn('分享给对方','data-md-action="share"','mood-primary')
-  +'</div><p class="mood-help" data-md-help></p><p class="mood-status" role="status" aria-live="polite" data-md-sheet-status></p><div data-md-received></div></section></dialog></section>';
+  +'</div><p class="mood-help" data-md-help></p><p class="mood-status" role="status" aria-live="polite" data-md-sheet-status></p><div data-md-received></div></section></section></section>';
  const $=s=>root.querySelector(s);
- const note=$('#mood-note'), status=$('[data-md-status]'),editor=$('.mood-dialog');
- function say(str,bad=false){status.textContent=str;status.dataset.error=String(bad);const panel=$('[data-md-sheet-status]');panel.textContent=editor.open?str:'';panel.dataset.error=String(bad);}
- function openEditor(){if(!editor.open){editor.showModal();$('[data-md-sheet-status]').textContent='';$('#mood-edit-title').focus({preventScroll:true});}}
- function closeEditor(){
-   if(writing||(typed&&!window.confirm('放弃这次未保存的心情？')))return;
-   touched=false;typed=false;ctx.setDirty?.(false);
-   selected=confirmed?.mood||null;message=confirmed?.description||'';note.value=message;showControls();
-   editor.close();$('[data-md-action="edit"]')?.focus({preventScroll:true});
+ const note=$('#mood-note'), status=$('[data-md-status]'),editor=$('.mood-editor'),fileInput=$('#mood-photo-input');
+ function say(str,bad=false){status.textContent=str;status.dataset.error=String(bad);const panel=$('[data-md-sheet-status]');panel.textContent=inEditor?str:'';panel.dataset.error=String(bad);}
+ function loadPictures(host){
+  for(const img of host.querySelectorAll('[data-md-photo]')){
+   const path=img.dataset.mdPhoto;
+   if(!photoPath.test(path)||!ctx.moodPhoto||img.dataset.loading)continue;
+   else {
+    img.dataset.loading='1';
+    void ctx.moodPhoto.get(path).then(blob=>{
+     if(!alive()||!img.isConnected||img.dataset.mdPhoto!==path)return;
+     if(!(blob instanceof Blob)||!blob.type.startsWith('image/'))throw Error('image data expected');
+     const url=URL.createObjectURL(blob);photoUrls.add(url);
+     const pic=document.createElement('img');pic.src=url;pic.alt='心情图片';pic.dataset.mdFetched='1';img.replaceChildren(pic);
+    }).catch(()=>{if(alive()&&img.isConnected)img.textContent='这张图片暂时无法查看。';});
+   }
+  }
  }
- function onCancel(ev){ev.preventDefault();closeEditor();}
-
+ function clearPictures(host){
+  for(const img of host.querySelectorAll('img[data-md-fetched]')){photoUrls.delete(img.src);URL.revokeObjectURL(img.src);}
+ }
+ function cleanPending(){const path=pendingPath;pendingPath=null;uploadReady=false;if(path)void ctx.moodPhoto?.remove(path).catch(()=>{});}
+ function setDraftBlob(blob){
+  if(draftUrl){URL.revokeObjectURL(draftUrl);draftUrl=null;}
+  imageBlob=blob;
+  if(blob)draftUrl=URL.createObjectURL(blob);
+ }
+ function photoUi(){
+  const host=$('[data-md-photo-compose]');clearPictures(host);
+  const saved=!photoEdit&&confirmed?.photo_path;
+  host.innerHTML=(draftUrl?'<div class="mood-picture"><img alt="新选图片预览" src="'+esc(draftUrl)+'"></div>':picture(saved))
+   +(draftUrl||saved?'<div class="mood-links">'+btn('更换图片','data-md-action="choose-photo"')+btn('移除图片','data-md-action="remove-photo"')+'</div>'
+   :btn('＋ 添加图片','data-md-action="choose-photo"','mood-photo-select'));
+  for(const b of host.querySelectorAll('button'))b.disabled=writing||preparing||!ctx.moodPhoto;
+  loadPictures(host);
+ }
+ function openEditor(code=selected||confirmed?.mood){
+  if(!exists(code)||inEditor)return;
+  selected=code;hasDraft=true;inEditor=true;editor.hidden=false;
+  for(const child of editor.parentElement.children)if(child!==editor)child.hidden=true;
+  ctx.openSubpage?.();
+  ctx.setDirty?.(typed||photoEdit);
+  $('[data-md-sheet-status]').textContent='';
+  showControls(true);photoUi();$('#mood-edit-title').focus({preventScroll:true});
+  editor.scrollIntoView({block:'start'});
+ }
+ function closeEditor({success=false,history=false}={}){
+  if(!inEditor||(!success&&writing))return false;
+  inEditor=false;editor.hidden=true;
+  for(const child of editor.parentElement.children)if(child!==editor)child.hidden=false;
+  showPartner();showTwin();loadPictures($('[data-md-history]'));
+  ctx.setDirty?.(false);
+  if(!history)ctx.closeSubpage?.();
+  $('[data-md-action="edit"]')?.focus({preventScroll:true});
+  return true;
+ }
  function showDate(){
   const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',hour:'2-digit',hourCycle:'h23'}).format(new Date()));
   $('[data-md-date]').textContent=(hour<12?'早上好':hour<18?'下午好':'晚上好')+' · '+dateText(day);
@@ -84,10 +155,11 @@ export function mount(root,ctx){
   if(animate||!$('[data-md-figure]').firstChild){
    $('[data-md-figure]').innerHTML='<span '+(animate?'class="mood-bounce"':'')+'>'+moodFace(selected||'calm')+'</span>';
   }
+  $('[data-md-selected]').textContent=selected?'今天，我觉得'+rowLabel(selected):'';
   const warn=selected==='hurt'||selected==='angry';
   const shared=Boolean(confirmed?.shared_at);
   $('[data-md-help]').textContent=(shared?'今天这条目前已共享。选「只记给自己」即可撤回。':'不点分享，就只有你自己能看到。')+' 分享时，对方可以看到所选心情和填写的文字。'+(warn?' 主动分享这一状态时，每天最多发一条关怀提醒。':'');
-  for(const action of ['save','share']) $('[data-md-action="'+action+'"]').disabled=writing||!ready||!selected;
+  for(const action of ['save','share']) $('[data-md-action="'+action+'"]').disabled=writing||preparing||!ready||!selected;
   note.disabled=writing;
   $('[data-md-received]').innerHTML=confirmed?.reaction?'<p class="mood-help">'+icon('heart')+' 收到回应：'+esc(warm[confirmed.reaction]||'已收到暖心回应')+'</p>':'';
  }
@@ -99,21 +171,23 @@ export function mount(root,ctx){
   const first='<button type="button" class="mood-tile" data-md-action="edit"><span class="mood-tile-label">我的心情</span><span class="mood-tile-arrow" aria-hidden="true">›</span>'+(cur?moodFace(cur.mood):icon('heart'))+'<strong>'+esc(cur?rowLabel(cur.mood):'还没记录')+'</strong><small>'+(cur?(cur.shared_at?'已分享给对方':'仅自己可见'):'不打卡也没关系')+'</small><span class="mood-tile-foot">'+(cur?'更新心情':'写下今天')+'</span></button>';
   const no=peerLoading?'正在读取…':peerFailed?'暂时无法查看':'今天暂无分享';
   const second='<button type="button" class="mood-tile peer" data-md-action="open-peer" aria-expanded="'+(partyOpen&&!!openedId)+'"><span class="mood-tile-label">对方分享</span><span class="mood-tile-arrow" aria-hidden="true">›</span>'+(sameDay?moodFace(partner.mood):icon('heart'))+'<strong>'+esc(sameDay?rowLabel(partner.mood):no)+'</strong><small>'+(sameDay?'今天 · 主动分享':partner?'上次分享 · '+esc(dateText(partner.mood_day)):'只显示主动分享')+'</small><span class="mood-tile-foot">'+(sameDay?'看留言 · 回应':partner?'看上次分享':'看共享日历')+'</span></button>';
-  $('[data-md-twin]').innerHTML=first+second;
+  $('[data-md-twin]').innerHTML=first+second+'<div class="mood-card mood-picker"><h3>选一项，写下此刻</h3><div class="mood-choices" role="group" aria-label="选择今天的心情">'+options.map(([id,label])=>'<button type="button" class="mood-choice" data-md-action="pick" data-value="'+id+'">'+moodFace(id)+'<span>'+label+'</span></button>').join('')+'</div></div>';
  }
  function visiblePartner(id){
   return [todayPeer,...peerMonth,data.partner,openedDetail].find(p=>validPeer(p)&&p.id===id);
  }
  function showPartner(){
   const p=visiblePartner(openedId), target=$('[data-md-partner]');
-  target.hidden=!partyOpen||(!openedId&&!peerFailed);
+  clearPictures(target);
+  target.hidden=inEditor||!partyOpen||(!openedId&&!peerFailed);
   if(target.hidden){target.replaceChildren();return;}
   const reply=currentReply(p);
   target.innerHTML='<div class="mood-line"><h3>对方分享</h3>'+btn('收起','data-md-action="close-peer"')+'</div>'
-   +(!p?'<p class="mood-help">这条分享已不可查看。</p>':'<div class="mood-partner"><div class="mood-partner-face">'+moodFace(p.mood)+'</div><div><p class="mood-subline"><strong>'+esc(partnerLabel(p))+'</strong> · '+esc(dateText(p.mood_day))+'</p><p class="mood-partner-title">'+esc(rowLabel(p.mood))+'</p>'+(p.description?'<p class="mood-description">'+esc(p.description)+'</p>':'')+'</div></div>'
+   +(!p?'<p class="mood-help">这条分享已不可查看。</p>':'<div class="mood-partner"><div class="mood-partner-face">'+moodFace(p.mood)+'</div><div><p class="mood-subline"><strong>'+esc(partnerLabel(p))+'</strong> · '+esc(dateText(p.mood_day))+'</p><p class="mood-partner-title">'+esc(rowLabel(p.mood))+'</p>'+(p.description?'<p class="mood-description">'+esc(p.description)+'</p>':'')+'</div></div>'+picture(openedDetail?.id===p.id?openedDetail.photo_path:p.photo_path)
     +'<div class="mood-links">'+(!reply?btn('暖心回应','data-md-action="warm" aria-controls="mood-reactions" aria-expanded="false"'):'<span class="mood-pill">已回应：'+esc(warm[reply])+'</span>')
     +btn('发起沟通','data-md-action="care"')+btn('创建陪伴计划','data-md-action="plan"')+'</div>'
     +(!reply?'<div class="mood-links mood-reactions" id="mood-reactions" hidden>'+Object.entries(warm).map(([k,v])=>btn(esc(v),'data-md-action="react" data-value="'+k+'"')).join('')+'</div>':''));
+  loadPictures(target);
  }
  function currentReply(p){return p&&openedDetail?.id===p.id?openedDetail.reaction:p&&data.partner?.id===p.id?data.partner.reaction:null;}
  async function loadDetail(id){
@@ -136,7 +210,7 @@ export function mount(root,ctx){
   void loadDetail(p.id);
  }
  function showHistory(){
-  const host=$('[data-md-history]');
+  const host=$('[data-md-history]');clearPictures(host);
   const mine=new Map(data.history.map(x=>[x.mood_day,x])),peerMap=new Map(peerMonth.map(x=>[x.mood_day,x]));
   const {offset,count}=monthLayout(month);
   const own=range!=='peer',other=range!=='mine';
@@ -145,7 +219,7 @@ export function mount(root,ctx){
   const a=own?mine.get(historyTarget):null,b=other?peerMap.get(historyTarget):null;
   const detail=(r,isPeer)=>'<article class="mood-history-record '+(isPeer?'is-peer':'')+'"><div class="mood-line"><strong>'+(isPeer?'对方分享':'我')+' · '+esc(rowLabel(r.mood))+'</strong>'+(!isPeer?'<span class="mood-pill">'+(r.shared_at?'已分享':'仅自己可见')+'</span>':'')+'</div>'
     +(r.description?'<p class="mood-description">'+esc(r.description)+'</p>':'')
-    +(isPeer?btn('查看并回应','data-md-action="history-peer" data-value="'+esc(r.id)+'"'):(r.reaction?'<p class="mood-help">收到回应：'+esc(warm[r.reaction])+'</p>':'')+(r.shared_at?btn('撤回分享','data-md-action="revoke" data-value="'+esc(r.id)+'"'):''))+'</article>';
+    +(!isPeer?picture(r.photo_path):'')+(isPeer?btn('查看并回应','data-md-action="history-peer" data-value="'+esc(r.id)+'"'):(r.reaction?'<p class="mood-help">收到回应：'+esc(warm[r.reaction])+'</p>':'')+(r.shared_at?btn('撤回分享','data-md-action="revoke" data-value="'+esc(r.id)+'"'):''))+'</article>';
   host.innerHTML='<div class="mood-line"><h3>心情日历</h3><span class="mood-pill">只看可见记录</span></div><div class="mood-range" role="group" aria-label="日历范围">'+tabs+'</div><div class="mood-month">'+btn(icon('back'),'data-md-action="old" aria-label="上一个月"'+(month<='2000-01-01'?' disabled':''),'mood-icon-btn')
    +'<strong>'+esc(month.slice(0,4))+' 年 '+Number(month.slice(5,7))+' 月</strong>'+btn(icon('forward'),'data-md-action="new" aria-label="下一个月"'+(month>=day.slice(0,7)+'-01'?' disabled':''),'mood-icon-btn')
    +'</div><div class="mood-legend">'+(own?'<span><i></i>我的记录</span>':'')+(other?'<span><i class="peer"></i>对方主动分享</span>':'')+'</div><div class="mood-month-grid">'+Array.from('一二三四五六日').map(x=>'<span class="mood-week-name">'+x+'</span>').join('')+'<span aria-hidden="true"></span>'.repeat(offset)
@@ -154,6 +228,7 @@ export function mount(root,ctx){
     return '<button type="button" class="mood-month-day '+(x||y?'':'blank')+'" data-md-action="date" data-value="'+d+'" aria-label="'+dateText(d)+(x?'，我 '+rowLabel(x.mood):'')+(y?'，对方分享 '+rowLabel(y.mood):'')+(!x&&!y?'，没有可见记录':'')+'" aria-pressed="'+(historyTarget===d)+'"><span>'+(i+1)+'</span><span class="mood-marks">'+mark(x,'mine')+mark(y,'peer')+'</span></button>';
    }).join('')+'</div><div class="mood-day-details"><strong>'+esc(dateText(historyTarget))+(historyTarget===day?' · 今天':'')+'</strong>'
    +(a?detail(a,false):'')+(b?detail(b,true):'')+(!a&&!b?'<p class="mood-help">'+(peerLoading&&other?'正在读取可见记录…':peerFailed&&other?'暂时无法读取对方分享。':'这一天没有可见记录。')+'</p>':'')+'</div>';
+  if(!inEditor)loadPictures(host);
  }
  function refreshDisplay(){
    showDate();showControls();showTwin();showPartner();showHistory();
@@ -195,14 +270,14 @@ export function mount(root,ctx){
    }
    if(!touched||force){
     confirmed=data.recent.find(r=>r.mood_day===day)||null;
-    if(force||!touched){selected=confirmed?.mood||selected;message=confirmed?.description||'';note.value=message;}
+    if(force||!touched){if(!inEditor&&!hasDraft)selected=confirmed?.mood||selected;message=confirmed?.description||'';note.value=message;}
    }else if(!confirmed){
     confirmed=data.recent.find(r=>r.mood_day===day)||null;
     if(!typed&&confirmed){message=confirmed.description||'';note.value=message;}
    }
    if(partyOpen&&!openedId&&ctx.initial==='peer'){const p=newest();if(p){openedId=p.id;openedDetail=p;}}
    const changed=old!==JSON.stringify([data,todayPeer,peerMonth,peerFailed]);
-   if(force||!quiet||changed)refreshDisplay();
+   if(force||!quiet||changed){refreshDisplay();if(inEditor)photoUi();}
    if(calendarAction){calendarAction=false;$('.mood-month strong')?.scrollIntoView({block:'nearest'});}
    if(!quiet&&!loadFocus)say(peerFailed?'部分分享暂时无法读取，请点刷新重试。':'',peerFailed);
   }catch{
@@ -222,7 +297,21 @@ export function mount(root,ctx){
    let summary;
    if(changesToday){
     let shared=action==='share';
-    await ctx.rpc('happiness_mood_save',{mood_code:selected,mood_text:message,share_it:shared,expected_rev:confirmed?.rev??0});
+    let path=photoEdit?null:confirmed?.photo_path||null;
+    if(imageBlob){
+     if(!ctx.moodPhoto)throw Error('图片服务暂不可用。');
+     if(!pendingPath)pendingPath=ctx.user.id+'/'+crypto.randomUUID()+'.jpg';
+     if(!uploadReady){
+      try{await ctx.moodPhoto.upload(pendingPath,imageBlob);}
+      catch(error){const uploaded=await ctx.moodPhoto.get(pendingPath).catch(()=>null);if(uploaded?.type!=='image/jpeg'||uploaded.size!==imageBlob.size)throw error;}
+      uploadReady=true;
+     }
+     if(!alive())return;
+     path=pendingPath;
+    }
+    const result=await ctx.rpc('happiness_mood_save_photo',{mood_code:selected,mood_text:message,share_it:shared,expected_rev:confirmed?.rev??0,next_photo:path});
+    pendingPath=null;uploadReady=false;setDraftBlob(null);photoEdit=false;hasDraft=false;
+    if(result?.detach_path&&photoPath.test(result.detach_path))void ctx.moodPhoto?.remove(result.detach_path).catch(()=>{});
     summary=shared?'已分享给对方。':'已保存，只有自己可以看到。';touched=false;typed=false;ctx.setDirty?.(false);
    }else if(action==='revoke'){
     await ctx.rpc('happiness_mood_revoke',{mood_id:value});if(confirmed?.id===value)confirmed=null;summary='已撤回分享。';
@@ -232,22 +321,28 @@ export function mount(root,ctx){
    }
    if(!alive())return;
    await refresh({quiet:true,force:changesToday});
-   if(!alive())return;if(action==='react')showPartner();if(changesToday){editor.close();$('[data-md-action="edit"]')?.focus({preventScroll:true});}say(summary);if(changesToday||action==='revoke'||action==='react')void ctx.refresh?.();
+   if(!alive())return;if(action==='react')showPartner();if(changesToday)closeEditor({success:true});say(summary);if(changesToday||action==='revoke'||action==='react')void ctx.refresh?.();
   }catch(error){
    if(!alive())return;
    const conflict=error?.code==='40001'||error?.status===409;
    if(conflict){touched=true;confirmed=null;await refresh({quiet:true});}
    else if(action==='react'){await refresh({quiet:true});}
    if(alive())say(conflict?'另一台设备有新修改。已更新版本，你的输入仍保留，请确认后再保存。':'操作未完成，请刷新后重试。',true);
-  }finally{if(alive()){writing=false;showControls();}}
+  }finally{if(alive()){writing=false;showControls();if(inEditor)photoUi();}}
  }
  function click(event){
   const b=event.target.closest?.('[data-md-action]');
   if(!b||!root.contains(b)||b.disabled||!alive())return;
   const action=b.dataset.mdAction,value=b.dataset.value;
-  if(action==='pick'&&!writing){if(selected!==value){selected=value;touched=true;ctx.setDirty?.(true);showControls(true);}return;}
-  if(action==='edit'){openEditor();return;}
+  if(action==='pick'&&!writing){selected=value;touched=true;openEditor(value);return;}
+  if(action==='edit'){
+   if(hasDraft||confirmed)openEditor(selected||confirmed?.mood);
+   else $('.mood-picker button')?.focus();
+   return;
+  }
   if(action==='close-editor'){closeEditor();return;}
+  if(action==='choose-photo'){fileInput.click();return;}
+  if(action==='remove-photo'&&!preparing&&!writing){cleanPending();setDraftBlob(null);photoEdit=true;hasDraft=true;ctx.setDirty?.(true);photoUi();return;}
   if(action==='open-peer'){const p=newest();if(p&&partyOpen&&p.id===openedId){partyOpen=false;showTwin();showPartner();}else openPeer(p);return;}
   if(action==='close-peer'){partyOpen=false;openedId=null;openedDetail=null;detailSeq++;showTwin();showPartner();$('[data-md-action="open-peer"]')?.focus({preventScroll:true});return;}
   if(action==='history-peer'){openPeer(peerMonth.find(p=>p.id===value));return;}
@@ -265,15 +360,23 @@ export function mount(root,ctx){
   if(action==='care'||action==='plan'){if(!writing)ctx.go(action==='care'?'care':'activity',{quick:true});return;}
   if(['save','share','revoke','react'].includes(action))void run(action,value);
  }
- function input(){touched=true;typed=true;message=note.value;ctx.setDirty?.(true);}
+ function input(){touched=true;typed=true;hasDraft=true;message=note.value;ctx.setDirty?.(true);}
+ async function photoInput(){
+  const file=fileInput.files?.[0];fileInput.value='';
+  if(!file||preparing||writing)return;
+  preparing=true;showControls();photoUi();
+  try{const blob=await cleanMoodPhoto(file);if(!alive())return;cleanPending();setDraftBlob(blob);photoEdit=true;hasDraft=true;ctx.setDirty?.(inEditor);say('图片已准备好，保存时上传。');}
+  catch(e){if(alive())say(e?.message||'无法读取图片，请更换格式。',true);}
+  finally{if(alive()){preparing=false;showControls();photoUi();}}
+ }
  function interval(){if(!writing&&document.visibilityState==='visible')void refresh({quiet:true});}
- root.addEventListener('click',click);note.addEventListener('input',input);editor.addEventListener('cancel',onCancel);
+ root.addEventListener('click',click);note.addEventListener('input',input);fileInput.addEventListener('change',photoInput);ctx.onBack?.(()=>inEditor?(!writing&&closeEditor({history:true})):true);
  const timer=setInterval(interval,20000);
  document.addEventListener('visibilitychange',interval);
  function cleanup(){
   if(!live)return;live=false;clearInterval(timer);
   document.removeEventListener('visibilitychange',interval);
-  root.removeEventListener('click',click);note.removeEventListener('input',input);editor.removeEventListener('cancel',onCancel);if(editor.open)editor.close();
+  root.removeEventListener('click',click);note.removeEventListener('input',input);fileInput.removeEventListener('change',photoInput);setDraftBlob(null);for(const url of photoUrls)URL.revokeObjectURL(url);photoUrls.clear();
  }
  ctx.signal?.addEventListener('abort',cleanup,{once:true});
  refreshDisplay();if(selected)openEditor();void refresh();return cleanup;
