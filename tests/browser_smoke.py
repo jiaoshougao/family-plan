@@ -104,11 +104,11 @@ def main():
   manifest.goto(base)
   expect(manifest.locator('#status')).to_contain_text('尚未接入')
   manifest.wait_for_function("navigator.serviceWorker.getRegistration().then(r=>r?.active?.state==='activated')")
-  assert 'happiness-public-shell-v6interactions2' in manifest.evaluate('caches.keys()')
+  assert 'happiness-public-shell-v16notice2b' in manifest.evaluate('caches.keys()')
   manifest.close()
   pages=[]
   errors=[]
-  for who,size in [('a',{'width':1366,'height':920}),('b',{'width':390,'height':844})]:
+  for who,size in [('a',{'width':1366,'height':920}),('b',{'width':440,'height':956})]:
    ctx=browser.new_context(viewport=size,accept_downloads=True,service_workers='block',reduced_motion='reduce')
    ctx.add_init_script('''(() => {
      window.PushManager = function () {};
@@ -136,16 +136,16 @@ def main():
    expect(page.get_by_text('年度剩余预算',exact=True)).to_be_visible()
    expected='合成甲' if who=='a' else '合成乙'
    expect(page.locator('#profile')).to_have_text(expected)
-   assert page.locator('.bottom-nav button').all_inner_texts()==['首页','计划','记录','我的']
+   assert page.locator('.bottom-nav button').all_inner_texts()==['首页','待办','记录','我的']
    if who=='b':assert page.locator('.bottom-nav').evaluate('(n)=>getComputedStyle(n).position')=='fixed'
    expect(page.locator('#status')).to_have_text('已同步。')
    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-   shortcuts=page.locator('#home-shortcuts')
-   assert shortcuts.get_by_role('button').count()==13
+   shortcuts=page.locator('#home-overview')
+   assert page.locator('#home-shortcuts button').count()==9
    assert page.locator('#subnav').count()==0
-   cases=[('年度计划','年度幸福计划'),('月度打卡',r'月计划与陪伴打卡'),('沟通与关怀','三级关怀怎么做'),
-          ('出游与惊喜','约会、出游与惊喜'),('秘密惊喜','只属于自己的惊喜'),('幸福基金','幸福基金明细'),('提醒中心','站内消息'),
-          ('心愿清单','共同心愿'),('生日与纪念日','生日与纪念日'),('幸福相册','幸福相册'),
+   cases=[('管理预算','全年余额'),('计划与打卡','陪伴打卡'),('沟通与关怀','沟通与关怀'),
+          ('出游与惊喜','约会、出游与惊喜'),('秘密惊喜','只属于自己的惊喜'),('幸福基金','支出明细'),
+          ('心愿清单','心愿清单'),('生日与纪念日','生日与纪念日'),('幸福相册','幸福相册'),
           ('年度幸福报告',r'年幸福回顾'),('备份与迁移','历史备份与迁移'),('账号与设置',expected)]
    from re import compile
    for shortcut,heading in cases:
@@ -155,12 +155,17 @@ def main():
     expect(page.locator('#feature-area')).to_be_visible()
     body=page.locator('#profile-panel' if shortcut=='账号与设置' else '#content')
     expect(body.get_by_role('heading',name=compile(heading))).to_be_visible()
-    expect(page.get_by_text('年度剩余预算',exact=True)).to_be_visible()
+    expect(page.locator('#home-overview')).to_be_hidden()
     assert page.url==base
     page.locator('#close-feature').click()
     expect(page.locator('#feature-area')).to_be_hidden()
 
   a,b=pages
+  def open_record(page,title):
+   summary=page.locator('#content .log-card summary').filter(has_text=title)
+   if summary.locator('..').get_attribute('open') is None:summary.click()
+   return summary.locator('..')
+
   b.set_viewport_size({'width':320,'height':690})
   assert b.evaluate('document.documentElement.scrollWidth <= innerWidth')
   assert b.locator('#home-shortcuts').evaluate('(n)=>getComputedStyle(n).gridTemplateColumns.split(" ").length')==2
@@ -169,7 +174,7 @@ def main():
   b.locator('#profile').focus()
   b.keyboard.press('Shift+Tab')
   assert b.locator('#header-reminders').evaluate('(n)=>document.activeElement===n&&getComputedStyle(n).outlineStyle==="solid"')
-  b.set_viewport_size({'width':390,'height':844})
+  b.set_viewport_size({'width':440,'height':956})
   onboarding=browser.new_context(service_workers='block')
   onboarding.route(base+'config.js',lambda r:r.fulfill(status=200,content_type='text/javascript',body="export const config={url:'https://fake.supabase.co',publishableKey:'sb_publishable_test'};"))
   onboarding.route('https://fake.supabase.co/**',mock)
@@ -183,8 +188,10 @@ def main():
   expect(page.get_by_label('邮箱')).to_be_visible()
   onboarding.close()
   def nav(page,label):
-   home_tiles={'幸福基金','沟通与关怀','幸福相册','提醒中心','年度计划','月度打卡','出游与惊喜','秘密惊喜','备份与迁移'}
-   if label in home_tiles:page.locator('#home-shortcuts').get_by_role('button',name=label,exact=False).click()
+   home_tiles={'幸福基金','沟通与关怀','幸福相册','管理预算','计划与打卡','出游与惊喜','秘密惊喜','备份与迁移'}
+   if label in home_tiles:
+    if page.locator('#home-overview').is_hidden():page.locator('nav [data-view=home]').click()
+    page.locator('#home-overview').get_by_role('button',name=label,exact=False).click()
    else:page.get_by_role('button',name=label,exact=True).click()
   nav(a,'记一笔支出')
   a.get_by_label('实际金额（元）').fill('128.10')
@@ -193,13 +200,15 @@ def main():
   expect(a.locator('#status')).to_have_text('已保存到云端。')
   expect(a.locator('#content').get_by_text('¥19,871.9',exact=True)).to_be_visible()
   nav(b,'幸福基金')
-  expect(b.get_by_text('测试差旅支出')).to_be_visible(timeout=18000)
+  expect(b.locator('#content .log-card summary').filter(has_text='测试差旅支出')).to_be_visible(timeout=18000)
+  open_record(b,'测试差旅支出')
   b.get_by_role('button',name='编辑',exact=True).click()
   b.get_by_label('实际金额（元）').fill('128.30')
   b.get_by_role('button',name='保存修改',exact=True).click()
   expect(b.locator('#content').get_by_text('¥19,871.7',exact=True)).to_be_visible()
   nav(a,'同步')
   expect(a.locator('#content').get_by_text('¥19,871.7',exact=True)).to_be_visible()
+  open_record(a,'测试差旅支出')
   expect(a.get_by_text('创建：合成甲',exact=True)).to_be_visible()
   expect(a.get_by_text('最近编辑：合成乙',exact=True)).to_be_visible()
   nav(a,'首页')
@@ -208,36 +217,56 @@ def main():
   a.get_by_label('具体安排').fill('仅本人可见的合成惊喜')
   a.get_by_label('仅自己可见',exact=True).check()
   nav(a,'保存')
-  expect(a.locator('#content').get_by_text('仅本人可见的合成惊喜',exact=True)).to_be_visible()
+  expect(a.locator('#content').get_by_text('仅本人可见的合成惊喜',exact=True).filter(visible=True)).to_be_visible()
   nav(b,'出游与惊喜');nav(b,'同步')
   expect(b.locator('#status')).to_have_text('已同步。')
   expect(b.get_by_text('仅本人可见的合成惊喜',exact=True)).to_have_count(0)
   expect(a.locator('#reminder-badge')).to_be_visible()
   nav(a,'秘密惊喜')
+  a.locator('[data-entry-new=activity]').click()
   expect(a.get_by_label('活动类型')).to_have_value('日常小惊喜')
   expect(a.get_by_label('仅自己可见',exact=True)).to_have_count(0)
   a.get_by_label('具体安排').fill('独立秘密入口的合成惊喜')
   nav(a,'保存')
-  expect(a.locator('#content').get_by_text('独立秘密入口的合成惊喜',exact=True)).to_be_visible()
+  expect(a.locator('#content .log-card summary').filter(has_text='独立秘密入口的合成惊喜')).to_be_visible()
+  nav(a,'记录')
+  a.locator('#content [data-go=journal]').click()
+  expect(a.locator('#feature-title')).to_have_text('幸福记录')
+  expect(a.locator('#content .log-month')).to_have_count(1)
+  a.locator('[data-journal-filter=private]').click()
+  expect(a.locator('#content .log-card')).to_have_count(2)
+  assert a.locator('#content details[open]').count()==0
+  open_record(a,'独立秘密入口的合成惊喜')
+  expect(a.locator('#content .log-card details[open]')).to_have_count(1)
+  a.get_by_role('button',name='去原模块查看或编辑').click()
+  expect(a.locator('#content article:focus details')).to_have_attribute('open','')
+  nav(b,'记录')
+  b.locator('#content [data-go=journal]').click()
+  b.locator('[data-journal-filter=private]').click()
+  expect(b.locator('#content .log-card')).to_have_count(0)
+  assert '独立秘密入口的合成惊喜' not in b.locator('#content').inner_text()
   a.locator('#header-reminders').click()
   expect(a.locator('#content').get_by_text('合成乙更新了幸福基金',exact=True)).to_be_visible()
   nav(a,'全部标为已读')
   expect(a.locator('#reminder-badge')).to_be_hidden()
   assert a.evaluate('Object.values(localStorage).every(v=>/^\\d+$/.test(v))')
-  expect(a.locator('#content').get_by_text('仅本人可见的合成惊喜',exact=True)).to_be_visible()
-  a.locator('#content').locator('li').filter(has_text='仅本人可见的合成惊喜').get_by_role('button',name='查看',exact=True).click()
+  a.locator('nav [data-view=todo]').click()
+  expect(a.locator('#content').get_by_text('自己的秘密惊喜',exact=True).first).to_be_visible()
+  a.locator('#content').locator('li').filter(has_text='自己的秘密惊喜').first.get_by_role('button',name='查看',exact=True).click()
   expect(a.locator('article:focus')).to_be_visible()
-  nav(b,'提醒中心')
+  b.locator('#header-reminders').click()
   expect(b.get_by_text('仅本人可见的合成惊喜',exact=True)).to_have_count(0)
   expect(b.locator('#content').get_by_text('合成甲新增了幸福基金',exact=True)).to_be_visible()
   nav(b,'秘密惊喜')
   expect(b.get_by_text('独立秘密入口的合成惊喜',exact=True)).to_have_count(0)
   expect(b.get_by_text('更新了自己的秘密惊喜',exact=True)).to_have_count(0)
   nav(a,'幸福相册')
+  a.locator('[data-entry-new=photo]').click()
   a.get_by_label('照片说明').fill('合成图标测试')
   a.locator('input[name=photo]').set_input_files(DOCS/'icon-192.png')
-  a.locator('form[data-form=photo] button').click()
-  expect(a.get_by_text('合成图标测试',exact=True)).to_be_visible()
+  a.locator('form[data-form=photo]').get_by_role('button',name='保存',exact=True).click()
+  expect(a.locator('#content summary').filter(has_text='合成图标测试')).to_be_visible()
+  open_record(a,'合成图标测试')
   nav(a,'查看照片')
   expect(a.get_by_role('img',name='合成图标测试')).to_be_visible()
   nav(a,'我的')
@@ -266,16 +295,17 @@ def main():
   a.locator('input[name=backup]').set_input_files({'name':'synthetic-legacy.json','mimeType':'application/json','buffer':json.dumps(old).encode()})
   nav(a,'预检并导入')
   expect(a.locator('#status')).to_contain_text('新增 13 条')
+  nav(a,'首页')
   expect(a.locator('#home-overview').get_by_text('¥23,456',exact=True)).to_be_visible()
-  nav(a,'年度计划')
-  expect(a.locator('#content').get_by_text('旧版导入',exact=True)).to_have_count(1)
-  nav(a,'月度打卡')
+  nav(a,'管理预算')
+  expect(a.locator('#content').get_by_text('旧版导入',exact=True)).to_have_count(2)
+  nav(a,'计划与打卡')
   expect(a.locator('#content').get_by_text('旧版导入',exact=True)).to_have_count(1)
   nav(a,'备份与迁移')
   a.locator('input[name=backup]').set_input_files({'name':'synthetic-legacy.json','mimeType':'application/json','buffer':json.dumps(old).encode()})
   nav(a,'预检并导入')
   expect(a.locator('#status')).to_contain_text('新增 0 条，跳过 13 条')
-  nav(a,'幸福基金');nav(a,'删除')
+  nav(a,'幸福基金');open_record(a,'测试差旅支出');nav(a,'删除')
   expect(a.get_by_text('测试差旅支出')).to_have_count(0)
   nav(b,'幸福基金');nav(b,'同步')
   expect(b.get_by_text('测试差旅支出')).to_have_count(0)
@@ -292,7 +322,7 @@ def main():
   expect(a.locator('#status')).to_have_text('已退出。')
   assert push_calls.count('unsubscribe')==2,push_calls
   assert not errors,errors
-  print('Chromium smoke passed: all 13 homepage inline features, viewports 320/390/1366, focus/reduced motion, mobile fixed nav, quick actions, nickname, authored records, reminders, legacy marker/import retry, worker registration, account security, CRUD/sync, privacy fixture, photo and backup.')
+  print('Chromium smoke passed: all 13 homepage inline features, viewports 320/440/1366, focus/reduced motion, mobile fixed nav, quick actions, nickname, authored records, reminders, legacy marker/import retry, worker registration, account security, CRUD/sync, privacy fixture, photo and backup.')
   browser.close()
  server.shutdown()
 
