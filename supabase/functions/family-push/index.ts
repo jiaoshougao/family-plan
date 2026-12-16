@@ -11,7 +11,7 @@ const settings = {
   vapidPrivate:Deno.env.get('FAMILY_PUSH_VAPID_PRIVATE'),
   cronSecret:Deno.env.get('FAMILY_PUSH_CRON_SECRET'),
 };
-type Job = {subscription_id:string; endpoint:string; p256dh:string; auth_secret:string; digest_day?:string; notice_id?:string; lease?:string};
+type Job = {subscription_id:string; endpoint:string; p256dh:string; auth_secret:string; digest_day?:string; notice_id?:string; lease?:string;delivery_kind?:string;countdown?:number;preview?:object};
 type Outcome = 'sent'|'expire'|'retry'|'failed';
 class ResponseError extends Error{
   status:number;
@@ -74,7 +74,10 @@ async function send(row:Job):Promise<Outcome>{
     // A separate collapse key preserves different notifications; retries reuse one stable key.
     const topic=row.notice_id?.replaceAll('-','');
     const id=topic&&/^[a-f0-9]{32}$/.test(topic)?topic:null;
-    const details=webpush.generateRequestDetails(sub,JSON.stringify(id?{...genericPayload,id}:genericPayload),{
+    const detail=row.delivery_kind==='period_partner'?{kind:'period_partner'}:
+      row.delivery_kind==='period_self'&&Number.isInteger(row.countdown)&&row.countdown!>=1&&row.countdown!<=7?
+        {kind:'period_self',days:row.countdown}:(row.preview??{});
+    const details=webpush.generateRequestDetails(sub,JSON.stringify(id?{...genericPayload,id,...detail}:genericPayload),{
       vapidDetails:{subject:settings.subject!,publicKey:settings.vapidPublic!,privateKey:settings.vapidPrivate!},
       TTL:3600,urgency:'normal',topic:id||'family-plan-reminder',
     });
@@ -104,8 +107,10 @@ Deno.serve(async (req:Request)=>{
     if(p.action==='dispatch'){
       if(origin||!sameSecret(req.headers.get('x-family-cron-secret'),settings.cronSecret))throw new ResponseError(403);
       let jobs:Job[];
-      try{jobs=await rpc('notice_claim');}
-      catch(e){if(e instanceof ResponseError&&e.dbCode==='PGRST202')jobs=await rpc('claim');else throw e;}
+      try{jobs=await rpc('notice_claim_period');}
+      catch(e){if(!(e instanceof ResponseError)||e.dbCode!=='PGRST202')throw e;
+        try{jobs=await rpc('notice_claim');}catch(e){if(e instanceof ResponseError&&e.dbCode==='PGRST202')jobs=await rpc('claim');else throw e;}
+      }
       const stats={accepted:0,failed:0,retry:0,expired:0};
       for(let i=0;i<jobs.length;i+=5){
         await Promise.all(jobs.slice(i,i+5).map(async job=>{
@@ -113,7 +118,12 @@ Deno.serve(async (req:Request)=>{
           if(job.notice_id){
             const args={...claim,item_id:job.notice_id};
             if(!await rpc('notice_check',args))return;
-            const outcome=await send(job);
+            let preview;
+            try{preview=await rpc('notice_preview',args);}catch(e){if(!(e instanceof ResponseError&&e.dbCode==='PGRST202'))throw e;preview={};}
+            if(preview===null)return;
+            const rich=job.delivery_kind?await rpc('period_detail_allowed',args):false;
+            if(job.delivery_kind&&!rich&&!await rpc("notice_check",args))return;
+            const outcome=await send(rich?job:{...job,delivery_kind:undefined,countdown:undefined,preview});
             await rpc('notice_finish',{...args,outcome});
             stats[outcome==='sent'?'accepted':outcome==='expire'?'expired':outcome]++;
           }else{
@@ -137,6 +147,12 @@ Deno.serve(async (req:Request)=>{
     }
     const endpoint=endpointUrl(p.endpoint);
     if(!endpoint)throw new ResponseError(400);
+    if(p.action==='preview_get'||p.action==='preview_set'){
+      if(p.action==='preview_set'&&typeof p.enabled!=='boolean')throw new ResponseError(400);
+      const enabled=await rpc('preview',{actor,sub_endpoint:endpoint,enabled:p.action==='preview_set'?p.enabled:null});
+      if(typeof enabled!=='boolean')throw new ResponseError(404);
+      return response(200,{enabled},allowed);
+    }
     if(p.action==='unsubscribe'){
       await rpc('unsubscribe',{actor,sub_endpoint:endpoint});
       return response(200,{ok:true},allowed);
